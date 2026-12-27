@@ -234,10 +234,9 @@ def plan_open(
 
     entry_inr = sum((p.entry.cash_inr for p in plans), ZERO)
     margin = sum((p.margin_inr for p in plans), ZERO)
-    paid = sum((-p.entry.cash_inr for p in plans if p.entry.cash_inr < 0), ZERO)
-    fees_on_received = sum(
-        (p.entry.fee_usd * p.entry.fx for p in plans if p.entry.cash_inr >= 0), ZERO
-    )  # a short leg's fee is netted from its premium; count it as money that must exist
+    required = required_capital_inr(
+        [(p.entry.cash_inr, p.entry.fee_usd, p.entry.fx, p.margin_inr) for p in plans]
+    )
     warnings = []
     if pair.settle_gap_hours:
         warnings.append(
@@ -253,10 +252,29 @@ def plan_open(
     return OpenPlan(
         direction=direction, qty=qty, qty_step=step, min_qty=min_qty, max_qty=ev.max_qty, legs=plans,
         evaluation=ev, expected_net_usd=ev.net * qty, entry_cash_inr=entry_inr, margin_inr=margin,
-        required_inr=paid + fees_on_received + margin,
+        required_inr=required,
         expected_inr=entry_inr + sum((p.settle_est.cash_inr for p in plans), ZERO),
         warnings=warnings,
     )
+
+
+def required_capital_inr(legs: list[tuple[Decimal, Decimal, Decimal, Decimal]]) -> Decimal:
+    """Money a trade ties up, from its legs' (entry cash INR, entry fee USD, fx, margin INR).
+
+    Premium + fees paid on legs that pay, plus the fee netted from a received premium (it
+    must exist too), plus margin blocked on short legs.
+    """
+    paid = sum((-cash for cash, _, _, _ in legs if cash < 0), ZERO)
+    fees_on_received = sum((fee * fx for cash, fee, fx, _ in legs if cash >= 0), ZERO)
+    margin = sum((m for _, _, _, m in legs), ZERO)
+    return paid + fees_on_received + margin
+
+
+def return_pct(pnl_inr: Decimal | None, capital_inr: Decimal | None) -> float | None:
+    """P&L as a percentage of the capital the trade tied up (None when undefined)."""
+    if pnl_inr is None or capital_inr is None or capital_inr <= 0:
+        return None
+    return float(pnl_inr / capital_inr * 100)
 
 
 def max_affordable_qty(plan_per_step: OpenPlan, available_inr: Decimal) -> Decimal:

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
-import { Empty, ErrorBanner, PageHeader, StatCard } from "@/components/ui-bits";
+import { Empty, ErrorBanner, InfoTip, PageHeader, StatCard, Th } from "@/components/ui-bits";
 import { DASH, num, pct, pnlClass, qty, signedUsd, usd, utcDateTime } from "@/lib/format";
 import {
   inr,
@@ -216,7 +216,7 @@ function Verdict({ a }: { a: PaperAccount }) {
   }
   const captured = s.expected_usd_closed !== 0 ? (s.realized_usd / s.expected_usd_closed) * 100 : null;
   return (
-    <div className="surface grid gap-3 px-4 py-3 text-sm md:grid-cols-4">
+    <div className="surface grid gap-3 px-4 py-3 text-sm sm:grid-cols-2 lg:grid-cols-5">
       <div>
         <div className="field-label">Scanner promised (closed)</div>
         <div className={cn("font-semibold tabular-nums", pnlClass(s.expected_usd_closed))}>{signedUsd(s.expected_usd_closed)}</div>
@@ -228,6 +228,15 @@ function Verdict({ a }: { a: PaperAccount }) {
       <div>
         <div className="field-label">Realised (INR)</div>
         <div className={cn("font-semibold tabular-nums", pnlClass(s.realized_inr))}>{signedInr(s.realized_inr)}</div>
+      </div>
+      <div>
+        <div className="field-label flex items-center gap-1">
+          Return on capital <InfoTip term="trade_return" />
+        </div>
+        <div className={cn("font-semibold tabular-nums", pnlClass(s.return_on_capital_pct))}>
+          {s.return_on_capital_pct != null ? pct(s.return_on_capital_pct, 2, true) : DASH}
+        </div>
+        <div className="text-muted-foreground text-[11px]">realised INR ÷ {inr(s.capital_closed_inr)} used</div>
       </div>
       <div>
         <div className="field-label">Edge captured</div>
@@ -260,6 +269,18 @@ function TradeCard({ t, onClose, busy }: { t: PaperTrade; onClose: () => void; b
             <div className="field-label">P&amp;L if closed now</div>
             <div className={cn("text-sm font-semibold tabular-nums", pnlClass(t.pnl_inr))}>{signedInr(t.pnl_inr)}</div>
             <div className={cn("text-[11px] tabular-nums", pnlClass(t.pnl_usd))}>{signedUsd(t.pnl_usd)}</div>
+          </div>
+          <div>
+            <div className="field-label flex items-center justify-end gap-1">
+              Return <InfoTip term="trade_return" />
+            </div>
+            <div className={cn("text-sm font-semibold tabular-nums", pnlClass(t.return_pct))}>
+              {t.return_pct != null ? pct(t.return_pct, 2, true) : DASH}
+            </div>
+            <div className="text-muted-foreground text-[11px] tabular-nums">
+              on {inr(t.capital_inr)}
+              {t.expected_return_pct != null && ` · expected ${pct(t.expected_return_pct, 2, true)}`}
+            </div>
           </div>
           <button
             type="button"
@@ -358,6 +379,7 @@ function ClosedTable({ trades }: { trades: PaperTrade[] }) {
             <th className="text-right">Scanner net</th>
             <th className="text-right">Realised USD</th>
             <th className="text-right">Realised INR</th>
+            <Th className="text-right" term="trade_return">Return</Th>
             <th>Result</th>
             <th>Closed</th>
           </tr>
@@ -389,6 +411,10 @@ function ClosedRow({ t, expanded, onToggle }: { t: PaperTrade; expanded: boolean
         <td className={cn("text-right", pnlClass(t.expected_net_usd))}>{signedUsd(t.expected_net_usd)}</td>
         <td className={cn("text-right", pnlClass(t.pnl_usd))}>{signedUsd(t.pnl_usd)}</td>
         <td className={cn("text-right font-medium", pnlClass(t.pnl_inr))}>{signedInr(t.pnl_inr)}</td>
+        <td className={cn("text-right font-medium", pnlClass(t.return_pct))}>
+          {t.return_pct != null ? pct(t.return_pct, 2, true) : DASH}
+          <div className="text-muted-foreground text-[10px]">on {inr(t.capital_inr)}</div>
+        </td>
         <td>
           <Badge variant={win ? "secondary" : "destructive"}>{win ? "profit" : "loss"}</Badge>{" "}
           <span className="text-muted-foreground text-[11px]">{t.close_reason}</span>
@@ -397,7 +423,7 @@ function ClosedRow({ t, expanded, onToggle }: { t: PaperTrade; expanded: boolean
       </tr>
       {expanded && (
         <tr>
-          <td colSpan={8} className="p-0">
+          <td colSpan={9} className="p-0">
             <LegTable legs={t.legs} />
           </td>
         </tr>

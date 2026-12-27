@@ -95,6 +95,8 @@ async def test_open_close_reset_flow(svc):
     # mark-to-market = closing now: +11123.3975 (Delta) - 15347.0330865 (CoinSwitch)
     assert view.open_value_inr == D("-4223.6355865")
     assert t.pnl_inr == D("-1026.7458400")
+    assert t.capital_inr == pv.required_inr  # same capital the preview asked for
+    assert t.return_pct == pytest.approx(float(D("-1026.7458400") / D("183654.9977535") * 100))
     assert view.equity_inr == D("198973.2541600")
 
     with pytest.raises(PaperError, match="needs"):
@@ -110,6 +112,8 @@ async def test_open_close_reset_flow(svc):
     assert closed.pnl_usd == D("-10.7371")
     assert view.cash_inr == D("198973.2541600")
     assert view.stats.closed == 1 and view.stats.losers == 1
+    assert view.stats.capital_closed_inr == D("183654.9977535")
+    assert view.stats.return_on_capital_pct == pytest.approx(closed.return_pct)
 
     with pytest.raises(PaperError, match="already closed"):
         await svc.close_trade(acc, trade_id)

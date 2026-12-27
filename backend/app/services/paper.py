@@ -58,6 +58,8 @@ FORMULAS = {
     "equity": "equity = cash + value of open legs if closed now (executable price, after fees, today's FX)",
     "pnl": "trade P&L = sum of every leg cash flow (entry + exit or settlement), in USD and in INR",
     "expected_inr": "expected INR = entry cash + estimated settlement at today's forward and today's FX",
+    "return_pct": "return % = trade P&L (INR) / capital x 100; capital = premium + fees paid at entry "
+    "+ short-leg margin (the money the trade tied up)",
 }
 
 
@@ -453,11 +455,15 @@ class PaperService:
         fees = sum(
             (lg.entry_fee_usd + (lg.exit_fee_usd or ZERO) for lst in legs.values() for lg in lst), ZERO
         )
+        realized_inr = sum((t.realized_inr or ZERO for t in closed_trades), ZERO)
+        capital_closed = sum((t.capital_inr for t in closed_out), ZERO)
         stats = ps.PaperStatsOut(
             trades=len(open_trades) + len(closed_trades), open=len(open_trades), closed=len(closed_trades),
             winners=wins, losers=losses, win_rate=wins / len(closed_trades) if closed_trades else None,
-            realized_inr=sum((t.realized_inr or ZERO for t in closed_trades), ZERO),
+            realized_inr=realized_inr,
             realized_usd=sum((t.realized_usd or ZERO for t in closed_trades), ZERO),
+            capital_closed_inr=capital_closed,
+            return_on_capital_pct=pm.return_pct(realized_inr, capital_closed),
             expected_usd_closed=sum((t.expected_net_usd for t in closed_trades), ZERO),
             unrealized_inr=unrealized, fees_usd=fees,
         )
@@ -512,6 +518,9 @@ class PaperService:
             if blocker is None and any(lg.status == "open" and lg.venue_code not in rates for lg in legs):
                 blocker = "INR rate unavailable"
         next_settle = min((lg.expiry for lg in legs if lg.status == "open"), default=None)
+        capital = pm.required_capital_inr(
+            [(lg.entry_cash_inr, lg.entry_fee_usd, lg.entry_fx, lg.margin_inr) for lg in legs]
+        )
         return ps.PaperTradeOut(
             id=t.id, opened_at=t.opened_at, closed_at=t.closed_at, status=t.status,  # type: ignore[arg-type]
             close_reason=t.close_reason, venue_code=t.venue_code, venue_name=ctx.venue.display_name,
@@ -519,7 +528,9 @@ class PaperService:
             option_type=t.option_type, qty=t.qty, buy_on=name(long_leg), sell_on=name(short_leg),
             expected_net_unit=t.expected_net_unit, expected_net_usd=t.expected_net_usd,
             expected_inr=t.expected_inr, gap_hours=t.gap_hours, gap_risk_1sigma=t.gap_risk_1sigma,
-            pnl_usd=pnl_usd, pnl_inr=pnl_inr, can_close=t.status == "open" and blocker is None,
+            pnl_usd=pnl_usd, pnl_inr=pnl_inr, capital_inr=capital,
+            return_pct=pm.return_pct(pnl_inr, capital), expected_return_pct=pm.return_pct(t.expected_inr, capital),
+            can_close=t.status == "open" and blocker is None,
             close_blocker=blocker, next_settlement=next_settle, legs=leg_out,
         )
 

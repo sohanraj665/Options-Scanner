@@ -31,6 +31,10 @@ export const GLOSSARY: Record<string, Term> = {
     term: "Return %",
     short: "Net profit ÷ the price paid for the option you buy × 100. Measures the edge against the premium you put in; the short leg's margin is not included.",
   },
+  trade_return: {
+    term: "Return on capital",
+    short: "Trade P&L (INR) ÷ the money the trade tied up × 100. Capital = premium and fees paid at entry + margin blocked for the short leg.",
+  },
   max_qty: {
     term: "Max size",
     short: "How much you can trade at these prices: the smaller of the two order-book sizes, rounded to both venues' lot size.",

@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import type { VenueCode } from "@/components/venue-context";
 import type { Direction } from "@/lib/api";
-import { num, pnlClass, qty as fmtQty, signedUsd, usd } from "@/lib/format";
+import { num, pct, pnlClass, qty as fmtQty, signedUsd, usd } from "@/lib/format";
 import { inr, postJson, signedInr, usePaperAccountId, type Preview } from "@/lib/paper";
 import { cn } from "@/lib/utils";
 
@@ -186,7 +186,11 @@ export function PaperTradePanel({
             <Mini label="Margin blocked" value={inr(p.margin_inr)} />
             <Mini
               label="Expected INR if held to expiry"
-              value={signedInr(p.expected_inr)}
+              value={
+                p.expected_inr != null && p.required_inr
+                  ? `${signedInr(p.expected_inr)} (${pct((p.expected_inr / p.required_inr) * 100, 2, true)})`
+                  : signedInr(p.expected_inr)
+              }
               cls={pnlClass(p.expected_inr)}
             />
           </div>

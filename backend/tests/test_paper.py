@@ -208,3 +208,19 @@ def test_parse_usdt_inr():
         parse_usdt_inr(rows[:1], NOW)
     with pytest.raises(ValueError, match="bad"):
         parse_usdt_inr([{"market": "USDTINR", "bid": "98", "ask": "97"}], NOW)
+
+
+def test_required_capital_counts_paid_premium_received_fee_and_margin():
+    legs = [
+        (D("-1000"), D("2"), D("85"), D("0")),  # long: paid 1000 INR incl. fee
+        (D("500"), D("1"), D("97"), D("3000")),  # short: received 500 net, fee 1 USD at 97, margin 3000
+    ]
+    assert pm.required_capital_inr(legs) == D("4097")
+
+
+def test_return_pct_is_pnl_over_capital_and_none_when_undefined():
+    assert pm.return_pct(D("41.97"), D("4097")) == pytest.approx(1.0244081)
+    assert pm.return_pct(D("-50"), D("1000")) == -5.0
+    assert pm.return_pct(None, D("1000")) is None
+    assert pm.return_pct(D("10"), D("0")) is None
+

@@ -126,6 +126,9 @@ export type PaperTrade = {
   gap_risk_1sigma: number | null;
   pnl_usd: number | null;
   pnl_inr: number | null;
+  capital_inr: number;
+  return_pct: number | null;
+  expected_return_pct: number | null;
   can_close: boolean;
   close_blocker: string | null;
   next_settlement: string | null;
@@ -141,6 +144,8 @@ export type PaperStats = {
   win_rate: number | null;
   realized_inr: number;
   realized_usd: number;
+  capital_closed_inr: number;
+  return_on_capital_pct: number | null;
   expected_usd_closed: number;
   unrealized_inr: number;
   fees_usd: number;

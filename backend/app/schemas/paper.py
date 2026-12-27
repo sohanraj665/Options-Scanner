@@ -138,6 +138,9 @@ class PaperTradeOut(BaseModel):
     gap_risk_1sigma: float | None
     pnl_usd: OptNum  # realized when closed, else mark-to-market
     pnl_inr: OptNum
+    capital_inr: Num  # premium + fees paid + short-leg margin tied up at entry
+    return_pct: float | None  # pnl_inr / capital_inr x 100
+    expected_return_pct: float | None  # expected_inr / capital_inr x 100 (scanner's promise)
     can_close: bool
     close_blocker: str | None
     next_settlement: datetime | None
@@ -153,6 +156,8 @@ class PaperStatsOut(BaseModel):
     win_rate: float | None
     realized_inr: Num
     realized_usd: Num
+    capital_closed_inr: Num  # capital the closed trades tied up
+    return_on_capital_pct: float | None  # realized_inr / capital_closed_inr x 100
     expected_usd_closed: Num  # what the scanner promised for the closed trades
     unrealized_inr: Num
     fees_usd: Num

@@ -7,7 +7,6 @@ from fastapi import APIRouter, HTTPException, Path, Request
 from pydantic import BaseModel
 
 from app.analytics.paper import PaperError
-from app.core.timeutil import utc_now
 from app.schemas import paper as ps
 from app.services.paper import FORMULAS, PaperNotFound, PaperService
 
@@ -68,11 +67,6 @@ async def close_trade(request: Request, account_id: AccountId, trade_id: int) ->
 @router.post("/accounts/{account_id}/reset", status_code=204)
 async def reset(request: Request, account_id: AccountId) -> None:
     await _run(_svc(request).reset(account_id))
-
-
-@router.get("/fx", response_model=ps.FxStatusOut)
-async def fx(request: Request) -> ps.FxStatusOut:
-    return _svc(request).fx_status(utc_now())
 
 
 @router.get("/methodology", response_model=ps.PaperMethodOut)

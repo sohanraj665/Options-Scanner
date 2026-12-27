@@ -49,7 +49,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   },
   {
     title: "Practise",
-    items: [{ href: "/paper", label: "Paper Trading", hint: "Virtual ₹2 lakh", icon: Wallet, badge: "₹" }],
+    items: [{ href: "/paper", label: "Paper Trading", hint: "Virtual 5,000 USDT", icon: Wallet }],
   },
   {
     title: "Learn",

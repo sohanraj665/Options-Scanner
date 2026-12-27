@@ -13,7 +13,7 @@ The project moves in user-approved phases:
 2. The foundation is in place.
 3. Market data + analytics platform (requested by the user, modelled on their reference "Options Cross Scanner"): REST ingestion for both sources, cross scanner, strategy scanner, option chain/IV smile, synthetic forwards, fees & methodology. Built and running.
 
-4. Paper trading (requested by the user): a virtual ₹2,00,000 for practising Cross Scanner pairs. Built.
+4. Paper trading (requested by the user): a virtual 5,000 USDT wallet for practising Cross Scanner pairs. Built.
 
 Do not start the next phase without explicit approval.
 
@@ -23,10 +23,10 @@ Do not start the next phase without explicit approval.
 - Analytics (pure): `options.py` (quote + model; Delta forward from put-call parity), `black76.py`, `fees.py`, `pricing.py` (legs, fees, LCM lot sizing), `cross.py`, `strategies.py`, `risk.py` (settlement-gap risk).
 - `app/services/views.py` turns a snapshot plus the selected Indian venue into API view models; `app/api/market.py` only orchestrates.
 - Persistence: `app/analytics/persistence.py` (pure episode tracker + Kaplan-Meier) is fed each scan by the ingestion service through `app/services/persistence.py`. "Live" uses the scanner's own numbers (`views.cross_row`) per venue. Ended episodes go to `opportunity_episodes`. Source failures and shutdowns close episodes as censored, never as "ended". The backend container must run uvicorn via `exec` so SIGTERM reaches it.
-- Paper trading (simulated only, virtual ₹2,00,000):
-  - The maths is in `app/analytics/paper.py` and `fx.py`; `app/services/paper.py` holds accounts, fills from the server's own latest scan, mark-to-market and auto-settlement; routes are in `app/api/paper.py`.
+- Paper trading (simulated only, virtual 5,000 USDT):
+  - The maths is in `app/analytics/paper.py`; `app/services/paper.py` holds accounts, fills from the server's own latest scan, mark-to-market and auto-settlement; routes are in `app/api/paper.py`.
   - Each anonymous account is a UUID kept in the browser's localStorage.
-  - Each leg converts to INR at its own venue's rate. Delta's fixed ₹85 comes from its user guide. CoinDCX uses its public USDT/INR quote; CoinSwitch and Shark use that quote as a labelled proxy. Money received converts at the bid, money paid at the ask.
+  - The wallet and all P&L are in USDT, with no INR conversion. Delta India's USD amounts count 1:1 as USDT (an assumption the UI states). Migration 0004 reset accounts to 5,000 USDT and cleared old INR trades.
   - Settlement: Delta legs use the official `settlement_price` from `/v2/products/{symbol}`; Bybit-backed legs use a 30-minute TWAP of the stored Bybit index.
   - Short-leg margin (15%) is an assumption.
   - Never let a client send prices.
@@ -42,8 +42,7 @@ Do not start the next phase without explicit approval.
 - The UI shows Indian venue names: CoinSwitch, Shark Exchange and CoinDCX map to Bybit data; Delta Exchange India maps to its own data.
 - CoinSwitch is the primary display venue for Bybit (highest evidence confidence).
 - Always expose `data_source` and `source_confidence` alongside a proxied venue. Never present Bybit prices as first-party quotes of another app.
-- Venue fees + 18% GST are modelled in `app/analytics/fees.py`; profiles marked `verified=False` contain assumptions and the UI says so. Scanners work in USD/USDT; INR conversion exists only in paper trading (`app/analytics/fx.py`).
-- The CoinDCX USDT/INR ticker (`app/adapters/fx/coindcx.py`) is an FX source for paper trading, not an option data source.
+- Venue fees + 18% GST are modelled in `app/analytics/fees.py`; profiles marked `verified=False` contain assumptions and the UI says so. Scanners and paper trading work in USD/USDT; there is no INR conversion anywhere.
 - Instruments belong to the data source, not the venue (`instruments.data_source`).
 
 ## Architecture rules

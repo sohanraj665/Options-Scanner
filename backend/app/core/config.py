@@ -71,12 +71,8 @@ class Settings(BaseSettings):
 
     # Paper trading (simulated only - no orders ever leave the platform).
     paper_enabled: bool = True
-    paper_starting_inr: Decimal = Decimal("200000")
-    # Delta Exchange India books every USD amount at a fixed INR rate (its user guide: 1 USD = 85 INR).
-    delta_usd_inr_rate: Decimal = Decimal("85")
-    # Public USDT/INR ticker (no key) used for the Bybit-backed venues; see app/analytics/fx.py.
-    coindcx_rest_base_url: str = "https://api.coindcx.com"
-    fx_refresh_seconds: float = 30.0
+    # Virtual wallet in USDT. Delta India's USD amounts are booked 1:1 (ASSUMPTION: 1 USD = 1 USDT).
+    paper_starting_usdt: Decimal = Decimal("5000")
     # ASSUMPTION: margin blocked for a short option leg, as a fraction of index notional.
     paper_short_margin_rate: Decimal = Decimal("0.15")
     settle_check_seconds: float = 60.0

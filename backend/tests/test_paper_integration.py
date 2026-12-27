@@ -13,7 +13,6 @@ from sqlalchemy import delete
 
 from app.analytics.cross import match
 from app.analytics.engine import ScanSnapshot
-from app.analytics.fx import UsdtInrQuote
 from app.analytics.paper import PaperError
 from app.db.session import create_engine, create_sessionmaker
 from app.models.paper import PaperAccount
@@ -51,10 +50,9 @@ async def svc(monkeypatch):
     clock = {"now": NOW}
     monkeypatch.setattr(paper_service, "utc_now", lambda: clock["now"])
     service = PaperService(
-        sessionmaker=create_sessionmaker(engine), ingestion=SimpleNamespace(snapshot=_snapshot()), fx_client=None,
-        starting_inr=D("200000"), delta_rate=D("85"), margin_rate=D("0.15"), stale_s=60,
+        sessionmaker=create_sessionmaker(engine), ingestion=SimpleNamespace(snapshot=_snapshot()),
+        starting_usdt=D("5000"), margin_rate=D("0.15"), stale_s=60,
     )
-    service.fx.usdt = UsdtInrQuote(bid=D("97.27"), ask=D("97.53"), as_of=NOW)
     service.clock = clock  # type: ignore[attr-defined]
     created: list[str] = []
     orig = service.create_account
@@ -74,45 +72,46 @@ async def svc(monkeypatch):
 async def test_open_close_reset_flow(svc):
     acc = await svc.create_account()
     view = await svc.account_view(acc)
-    assert view.cash_inr == D("200000") and view.equity_inr == D("200000") and view.pnl_inr == 0
+    assert view.cash_usdt == D("5000") and view.equity_usdt == D("5000") and view.pnl_usdt == 0
 
     req = OpenTradeIn(key=KEY, direction="buy_delta", venue="coinswitch", qty=D("0.25"))
     pv = await svc.preview(acc, req)
-    assert pv.ok and pv.required_inr == D("183654.9977535") and pv.available_inr == D("200000")
-    assert pv.max_qty == D("0.25") and pv.max_affordable_qty == D("0.27")
+    assert pv.ok and pv.required_usdt == D("1900.49355") and pv.available_usdt == D("5000")
+    # 5000 / 76.019742 USDT per 0.01 = 65.77 steps
+    assert pv.max_qty == D("0.25") and pv.max_affordable_qty == D("0.65")
 
     too_big = await svc.preview(acc, req.model_copy(update={"qty": D("5")}))
     assert not too_big.ok and "only 0.25" in (too_big.error or "")
-    assert (too_big.qty_step, too_big.max_qty, too_big.max_affordable_qty) == (D("0.01"), D("0.25"), D("0.27"))
+    assert (too_big.qty_step, too_big.max_qty, too_big.max_affordable_qty) == (D("0.01"), D("0.25"), D("0.65"))
 
     trade_id = await svc.open_trade(acc, req)
     view = await svc.account_view(acc)
-    assert view.cash_inr == D("203196.8897465")
-    assert view.margin_inr == D("171896.625")
-    assert view.available_inr == D("31300.2647465")
+    assert view.cash_usdt == D("5015.75645")  # + entry cash -135.6365 + 151.39295
+    assert view.margin_usdt == D("1762.5")
+    assert view.available_usdt == D("3253.25645")
     t = view.open_trades[0]
     assert (t.buy_on, t.sell_on, t.can_close) == ("Delta Exchange India", "CoinSwitch", True)
-    # mark-to-market = closing now: +11123.3975 (Delta) - 15347.0330865 (CoinSwitch)
-    assert view.open_value_inr == D("-4223.6355865")
-    assert t.pnl_inr == D("-1026.7458400")
-    assert t.capital_inr == pv.required_inr  # same capital the preview asked for
-    assert t.return_pct == pytest.approx(float(D("-1026.7458400") / D("183654.9977535") * 100))
-    assert view.equity_inr == D("198973.2541600")
+    # mark-to-market = closing now: +130.8635 (Delta) - 157.35705 (CoinSwitch)
+    assert view.open_value_usdt == D("-26.49355")
+    assert t.pnl_usdt == D("-10.7371")
+    assert t.capital_usdt == pv.required_usdt  # same capital the preview asked for
+    assert t.return_pct == pytest.approx(float(D("-10.7371") / D("1900.49355") * 100))
+    assert view.equity_usdt == D("4989.26290")
 
-    with pytest.raises(PaperError, match="needs"):
-        await svc.open_trade(acc, req)  # margin already blocks most of the balance
+    # blocked margin shrinks what is affordable: 3253.25645 / 76.019742 = 42.79 steps
+    assert (await svc.preview(acc, req)).max_affordable_qty == D("0.42")
 
     await svc.close_trade(acc, trade_id)
     view = await svc.account_view(acc)
-    assert view.open_trades == [] and view.margin_inr == 0
+    assert view.open_trades == [] and view.margin_usdt == 0
     closed = view.closed_trades[0]
     assert closed.close_reason == "manual"
-    assert closed.pnl_inr == D("-1026.7458400")
-    # USD: -135.6365 + 151.39295 + 130.8635 - 157.35705; INR differs because the venues' rates differ
-    assert closed.pnl_usd == D("-10.7371")
-    assert view.cash_inr == D("198973.2541600")
+    # -135.6365 + 151.39295 + 130.8635 - 157.35705
+    assert closed.pnl_usdt == D("-10.7371")
+    assert view.cash_usdt == D("4989.26290")
     assert view.stats.closed == 1 and view.stats.losers == 1
-    assert view.stats.capital_closed_inr == D("183654.9977535")
+    assert view.stats.realized_usdt == D("-10.7371")
+    assert view.stats.capital_closed_usdt == D("1900.49355")
     assert view.stats.return_on_capital_pct == pytest.approx(closed.return_pct)
 
     with pytest.raises(PaperError, match="already closed"):
@@ -120,7 +119,7 @@ async def test_open_close_reset_flow(svc):
 
     await svc.reset(acc)
     view = await svc.account_view(acc)
-    assert view.cash_inr == D("200000") and view.stats.trades == 0 and view.resets == 1
+    assert view.cash_usdt == D("5000") and view.stats.trades == 0 and view.resets == 1
 
 
 async def test_auto_settlement_each_leg_at_its_own_expiry(svc, monkeypatch):
@@ -129,7 +128,6 @@ async def test_auto_settlement_each_leg_at_its_own_expiry(svc, monkeypatch):
 
     after = datetime(2027, 1, 29, 12, 10, tzinfo=UTC)  # past Bybit 08:00 and Delta 12:00 (+ grace)
     svc.clock["now"] = after
-    svc.fx.usdt = UsdtInrQuote(bid=D("97"), ask=D("98"), as_of=after)
 
     async def fake_value(leg, now):  # BTC settles at 37000 on both venues -> put worth 1000
         return D("1000"), D("37000"), "official" if leg.source == "delta_india" else "index_twap"
@@ -141,10 +139,11 @@ async def test_auto_settlement_each_leg_at_its_own_expiry(svc, monkeypatch):
     assert t.close_reason == "settled"
     methods = {lg.venue_code: lg.settle_method for lg in t.legs}
     assert methods == {"delta_india": "official", "coinswitch": "index_twap"}
-    # long Delta receives 1000 x 0.01 = 10 USD at 85; short CoinSwitch pays 10 USD at ask 98 (+ fees)
+    # long Delta receives 1000 x 0.01 = 10 USD minus its fee; short CoinSwitch pays 10 USDT plus its fee
     delta_leg = next(lg for lg in t.legs if lg.venue_code == "delta_india")
-    assert delta_leg.exit_cash_usd < D("10") and delta_leg.exit_fx == D("85")
+    assert D("9.9") < delta_leg.exit_cash_usd < D("10")
     cs_leg = next(lg for lg in t.legs if lg.venue_code == "coinswitch")
-    assert cs_leg.exit_cash_usd < D("-10") and cs_leg.exit_fx == D("98")
-    assert view.margin_inr == 0
+    assert cs_leg.exit_cash_usd < D("-10")
+    assert t.pnl_usdt == sum((lg.entry_cash_usd + lg.exit_cash_usd for lg in t.legs), D(0))
+    assert view.margin_usdt == 0
     assert await svc.settle_due() == 0  # idempotent

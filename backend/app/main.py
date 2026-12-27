@@ -10,7 +10,6 @@ from fastapi.staticfiles import StaticFiles
 
 from app.adapters.bybit.client import BybitAdapter
 from app.adapters.delta_india.client import DeltaIndiaAdapter
-from app.adapters.fx.coindcx import CoinDcxFx
 from app.api import health, market, paper, venues
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging, get_logger
@@ -56,17 +55,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             paper = PaperService(
                 sessionmaker=app.state.sessionmaker,
                 ingestion=svc,
-                fx_client=CoinDcxFx(settings.coindcx_rest_base_url),
-                starting_inr=settings.paper_starting_inr,
-                delta_rate=settings.delta_usd_inr_rate,
+                starting_usdt=settings.paper_starting_usdt,
                 margin_rate=settings.paper_short_margin_rate,
                 stale_s=settings.stale_quote_seconds,
-                fx_refresh_s=settings.fx_refresh_seconds,
                 settle_check_s=settings.settle_check_seconds,
             )
             app.state.paper = paper
             paper.start()
-            log.info("paper_trading_started", starting_inr=str(settings.paper_starting_inr))
+            log.info("paper_trading_started", starting_usdt=str(settings.paper_starting_usdt))
     yield
     if getattr(app.state, "paper", None) is not None:
         await app.state.paper.stop()

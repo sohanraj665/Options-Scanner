@@ -33,7 +33,7 @@ export const GLOSSARY: Record<string, Term> = {
   },
   trade_return: {
     term: "Return on capital",
-    short: "Trade P&L (INR) ÷ the money the trade tied up × 100. Capital = premium and fees paid at entry + margin blocked for the short leg.",
+    short: "Trade P&L (USDT) ÷ the USDT the trade tied up × 100. Capital = premium and fees paid at entry + margin blocked for the short leg.",
   },
   max_qty: {
     term: "Max size",

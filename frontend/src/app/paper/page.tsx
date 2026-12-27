@@ -6,12 +6,12 @@ import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Empty, ErrorBanner, InfoTip, PageHeader, StatCard, Th } from "@/components/ui-bits";
-import { DASH, num, pct, pnlClass, qty, signedUsd, usd, utcDateTime } from "@/lib/format";
+import { DASH, num, pct, pnlClass, qty, utcDateTime } from "@/lib/format";
 import {
-  inr,
   postJson,
   SETTLE_METHOD_LABEL,
-  signedInr,
+  signedUsdt,
+  usdt,
   usePaperAccountId,
   type PaperAccount,
   type PaperLeg,
@@ -50,7 +50,7 @@ export default function PaperTradingPage() {
 
   const reset = async () => {
     if (!account.id) return;
-    if (!window.confirm("Reset the paper account to ₹2,00,000? All paper trades will be deleted.")) return;
+    if (!window.confirm("Reset the paper account to 5,000 USDT? All paper trades will be deleted.")) return;
     setBusy("reset");
     setActionError(null);
     try {
@@ -71,17 +71,17 @@ export default function PaperTradingPage() {
           id: "paper",
           steps: [
             <>Open the <Link className="link" href="/scanner">Cross Scanner</Link>, click an opportunity and use <b>Paper trade this pair</b> in the drawer.</>,
-            <>The trade fills at the <b>live executable prices</b> (buy at ask, sell at bid), with venue fees + GST, converted to INR at each venue&apos;s own rate.</>,
+            <>The trade fills at the <b>live executable prices</b> (buy at ask, sell at bid), with venue fees + GST, all in USDT.</>,
             <>Open trades are marked to market every few seconds. You can <b>close</b> them early or let them <b>settle</b> automatically at expiry.</>,
-            <>Your account lives in this browser only. <b>Reset</b> any time to start again with ₹2,00,000.</>,
+            <>Your account lives in this browser only. <b>Reset</b> any time to start again with 5,000 USDT.</>,
           ],
           tip: <>Compare the P&amp;L at entry with the P&amp;L after settlement: the difference is the settlement-gap risk in action.</>,
         }}
         title="Paper Trading"
         subtitle={
           <>
-            Practise the Cross Scanner opportunities with a virtual {inr(a?.starting_inr ?? 200000)}. Simulated fills at
-            live executable prices, venue fees + GST, each venue&apos;s own INR rate, auto-settlement at expiry.{" "}
+            Practise the Cross Scanner opportunities with a virtual {usdt(a?.starting_usdt ?? 5000)} wallet. Simulated
+            fills at live executable prices, venue fees + GST, auto-settlement at expiry, everything in USDT.{" "}
             <b>No real orders are ever placed.</b>
           </>
         }
@@ -93,7 +93,7 @@ export default function PaperTradingPage() {
           className="btn btn-secondary"
         >
           <RotateCcw className="size-4" aria-hidden />
-          Reset to {inr(a?.starting_inr ?? 200000)}
+          Reset to {usdt(a?.starting_usdt ?? 5000)}
         </button>
       </PageHeader>
 
@@ -103,16 +103,16 @@ export default function PaperTradingPage() {
       {a && (
         <div className="space-y-5">
           <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
-            <StatCard label="Equity" value={inr(a.equity_inr)} sub="cash + open positions if closed now" />
+            <StatCard label="Equity" value={<Amount text={usdt(a.equity_usdt)} />} sub="cash + open positions if closed now" />
             <StatCard
               label="Total P&L"
-              value={signedInr(a.pnl_inr)}
-              valueClass={pnlClass(a.pnl_inr)}
-              sub={`${pct(a.pnl_pct, 2, true)} of ${inr(a.starting_inr)}`}
+              value={<Amount text={signedUsdt(a.pnl_usdt)} />}
+              valueClass={pnlClass(a.pnl_usdt)}
+              sub={`${pct(a.pnl_pct, 2, true)} of ${usdt(a.starting_usdt)}`}
             />
-            <StatCard label="Cash" value={inr(a.cash_inr)} sub="after every premium, fee and payoff" />
-            <StatCard label="Margin blocked" value={inr(a.margin_inr)} sub={`short legs · ${num(a.margin_rate * 100)}% of notional (assumed)`} />
-            <StatCard label="Available" value={inr(a.available_inr)} sub="cash − blocked margin" />
+            <StatCard label="Cash" value={<Amount text={usdt(a.cash_usdt)} />} sub="after every premium, fee and payoff" />
+            <StatCard label="Margin blocked" value={<Amount text={usdt(a.margin_usdt)} />} sub={`short legs · ${num(a.margin_rate * 100)}% of notional (assumed)`} />
+            <StatCard label="Available" value={<Amount text={usdt(a.available_usdt)} />} sub="cash − blocked margin" />
             <StatCard
               label="Closed trades"
               value={a.stats.closed ? `${a.stats.winners} / ${a.stats.closed} won` : DASH}
@@ -122,34 +122,10 @@ export default function PaperTradingPage() {
 
           <Verdict a={a} />
 
-          <section>
-            <h2 className="mb-2 text-sm font-semibold">INR conversion by venue</h2>
-            <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
-              {a.fx.rates.map((r) => (
-                <div key={r.venue_code} className="surface  px-3 py-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium">{r.venue_name}</span>
-                    <Badge variant={r.kind === "proxy" ? "warning" : "secondary"}>{r.kind}</Badge>
-                  </div>
-                  <div className="mt-1 text-lg font-semibold tabular-nums">
-                    {r.bid === r.ask ? `₹${num(r.bid, 2)}` : `₹${num(r.bid, 2)} / ₹${num(r.ask, 2)}`}
-                    <span className="text-muted-foreground ml-1 text-xs font-normal">per 1 {r.pair.split("/")[0]}</span>
-                  </div>
-                  <p className="text-muted-foreground mt-1 text-[11px] leading-snug">{r.note}</p>
-                </div>
-              ))}
-            </div>
-            {a.fx.usdt_inr_error && (
-              <p className="text-loss mt-2 text-xs">
-                USDT/INR rate unavailable ({a.fx.usdt_inr_error}): trades on Bybit-backed venues are paused until it
-                returns.
-              </p>
-            )}
-            <p className="text-muted-foreground mt-2 text-[11px]">
-              Money received converts at the bid, money paid at the ask. Because Delta books USD at a fixed ₹85 while
-              USDT trades near the market rate, a cross trade can win in USD and lose in INR (or the reverse).
-            </p>
-          </section>
+          <p className="border-brand/25 bg-brand-soft/40 text-muted-foreground rounded-xl border px-4 py-2.5 text-xs">
+            <b className="text-foreground">Wallet in USDT.</b> Bybit-backed venues (CoinSwitch, Shark, CoinDCX) trade
+            in USDT; Delta Exchange India quotes options in USD, counted 1:1 as USDT (no conversion cost is modelled).
+          </p>
 
           <section>
             <h2 className="mb-2 text-sm font-semibold">Open positions ({a.open_trades.length})</h2>
@@ -210,24 +186,20 @@ function Verdict({ a }: { a: PaperAccount }) {
     return (
       <div className="surface text-muted-foreground px-4 py-3 text-sm">
         Close or settle a few trades to see whether the scanner&apos;s edges turn into real profit after fees, slippage
-        between scans, the settlement gap and INR conversion.
+        between scans and the settlement gap.
       </div>
     );
   }
-  const captured = s.expected_usd_closed !== 0 ? (s.realized_usd / s.expected_usd_closed) * 100 : null;
+  const captured = s.expected_usd_closed !== 0 ? (s.realized_usdt / s.expected_usd_closed) * 100 : null;
   return (
-    <div className="surface grid gap-3 px-4 py-3 text-sm sm:grid-cols-2 lg:grid-cols-5">
+    <div className="surface grid gap-3 px-4 py-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
       <div>
         <div className="field-label">Scanner promised (closed)</div>
-        <div className={cn("font-semibold tabular-nums", pnlClass(s.expected_usd_closed))}>{signedUsd(s.expected_usd_closed)}</div>
+        <div className={cn("font-semibold tabular-nums", pnlClass(s.expected_usd_closed))}>{signedUsdt(s.expected_usd_closed)}</div>
       </div>
       <div>
-        <div className="field-label">Realised (USD)</div>
-        <div className={cn("font-semibold tabular-nums", pnlClass(s.realized_usd))}>{signedUsd(s.realized_usd)}</div>
-      </div>
-      <div>
-        <div className="field-label">Realised (INR)</div>
-        <div className={cn("font-semibold tabular-nums", pnlClass(s.realized_inr))}>{signedInr(s.realized_inr)}</div>
+        <div className="field-label">Realised</div>
+        <div className={cn("font-semibold tabular-nums", pnlClass(s.realized_usdt))}>{signedUsdt(s.realized_usdt)}</div>
       </div>
       <div>
         <div className="field-label flex items-center gap-1">
@@ -236,12 +208,12 @@ function Verdict({ a }: { a: PaperAccount }) {
         <div className={cn("font-semibold tabular-nums", pnlClass(s.return_on_capital_pct))}>
           {s.return_on_capital_pct != null ? pct(s.return_on_capital_pct, 2, true) : DASH}
         </div>
-        <div className="text-muted-foreground text-[11px]">realised INR ÷ {inr(s.capital_closed_inr)} used</div>
+        <div className="text-muted-foreground text-[11px]">realised ÷ {usdt(s.capital_closed_usdt)} used</div>
       </div>
       <div>
         <div className="field-label">Edge captured</div>
         <div className="font-semibold tabular-nums">{captured != null ? pct(captured, 0) : DASH}</div>
-        <div className="text-muted-foreground text-[11px]">realised USD ÷ promised USD · fees paid {usd(s.fees_usd)}</div>
+        <div className="text-muted-foreground text-[11px]">realised ÷ promised · fees paid {usdt(s.fees_usd)}</div>
       </div>
     </div>
   );
@@ -263,12 +235,11 @@ function TradeCard({ t, onClose, busy }: { t: PaperTrade; onClose: () => void; b
         <div className="flex items-center gap-4 text-right">
           <div>
             <div className="field-label">Scanner net</div>
-            <div className={cn("text-sm font-semibold tabular-nums", pnlClass(t.expected_net_usd))}>{signedUsd(t.expected_net_usd)}</div>
+            <div className={cn("text-sm font-semibold tabular-nums", pnlClass(t.expected_net_usd))}>{signedUsdt(t.expected_net_usd)}</div>
           </div>
           <div>
             <div className="field-label">P&amp;L if closed now</div>
-            <div className={cn("text-sm font-semibold tabular-nums", pnlClass(t.pnl_inr))}>{signedInr(t.pnl_inr)}</div>
-            <div className={cn("text-[11px] tabular-nums", pnlClass(t.pnl_usd))}>{signedUsd(t.pnl_usd)}</div>
+            <div className={cn("text-sm font-semibold tabular-nums", pnlClass(t.pnl_usdt))}>{signedUsdt(t.pnl_usdt)}</div>
           </div>
           <div>
             <div className="field-label flex items-center justify-end gap-1">
@@ -278,7 +249,7 @@ function TradeCard({ t, onClose, busy }: { t: PaperTrade; onClose: () => void; b
               {t.return_pct != null ? pct(t.return_pct, 2, true) : DASH}
             </div>
             <div className="text-muted-foreground text-[11px] tabular-nums">
-              on {inr(t.capital_inr)}
+              on {usdt(t.capital_usdt)}
               {t.expected_return_pct != null && ` · expected ${pct(t.expected_return_pct, 2, true)}`}
             </div>
           </div>
@@ -320,7 +291,6 @@ function LegTable({ legs }: { legs: PaperLeg[] }) {
         {legs.map((l) => {
           const open = l.status === "open";
           const exitUsd = open ? l.now_cash_usd : l.exit_cash_usd;
-          const exitInr = open ? l.now_cash_inr : l.exit_cash_inr;
           return (
             <tr key={l.id}>
               <td>
@@ -332,30 +302,24 @@ function LegTable({ legs }: { legs: PaperLeg[] }) {
               </td>
               <td className="text-right">
                 {num(l.entry_price)}
-                <div className="text-muted-foreground text-[10px]">fee {usd(l.entry_fee_usd, 4)} · ₹{num(l.entry_fx, 2)}</div>
+                <div className="text-muted-foreground text-[10px]">fee {num(l.entry_fee_usd, 4)} USDT</div>
               </td>
-              <td className={cn("text-right", pnlClass(l.entry_cash_inr))}>
-                {signedInr(l.entry_cash_inr)}
-                <div className="text-[10px]">{signedUsd(l.entry_cash_usd)}</div>
-              </td>
+              <td className={cn("text-right", pnlClass(l.entry_cash_usd))}>{signedUsdt(l.entry_cash_usd)}</td>
               <td className="text-right">
                 {num(open ? l.now_price : l.exit_price)}
                 <div className="text-muted-foreground text-[10px]">
-                  {open ? (l.now_basis === "executable" ? "close at bid/ask" : l.now_basis ?? "") : l.exit_fx ? `₹${num(l.exit_fx, 2)}` : ""}
+                  {open ? (l.now_basis === "executable" ? "close at bid/ask" : l.now_basis ?? "") : ""}
                 </div>
               </td>
-              <td className={cn("text-right", pnlClass(exitInr))}>
-                {signedInr(exitInr)}
-                <div className="text-[10px]">{signedUsd(exitUsd)}</div>
-              </td>
+              <td className={cn("text-right", pnlClass(exitUsd))}>{signedUsdt(exitUsd)}</td>
               <td>
                 <Badge variant={open ? "secondary" : l.status === "settled" ? "warning" : "secondary"}>{l.status}</Badge>
                 {l.settle_method && (
                   <div className="text-muted-foreground text-[10px]">{SETTLE_METHOD_LABEL[l.settle_method] ?? l.settle_method}</div>
                 )}
                 {open && <div className="text-muted-foreground text-[10px]">settles {utcDateTime(l.expiry)}</div>}
-                {l.margin_inr > 0 && open && (
-                  <div className="text-muted-foreground text-[10px]">margin {inr(l.margin_inr)}</div>
+                {l.margin_usdt > 0 && open && (
+                  <div className="text-muted-foreground text-[10px]">margin {usdt(l.margin_usdt)}</div>
                 )}
               </td>
             </tr>
@@ -377,8 +341,7 @@ function ClosedTable({ trades }: { trades: PaperTrade[] }) {
             <th>Route</th>
             <th className="text-right">Qty</th>
             <th className="text-right">Scanner net</th>
-            <th className="text-right">Realised USD</th>
-            <th className="text-right">Realised INR</th>
+            <th className="text-right">Realised</th>
             <Th className="text-right" term="trade_return">Return</Th>
             <th>Result</th>
             <th>Closed</th>
@@ -395,7 +358,7 @@ function ClosedTable({ trades }: { trades: PaperTrade[] }) {
 }
 
 function ClosedRow({ t, expanded, onToggle }: { t: PaperTrade; expanded: boolean; onToggle: () => void }) {
-  const win = (t.pnl_inr ?? 0) > 0;
+  const win = (t.pnl_usdt ?? 0) > 0;
   return (
     <>
       <tr className="cursor-pointer hover:bg-white/5" onClick={onToggle}>
@@ -408,12 +371,11 @@ function ClosedRow({ t, expanded, onToggle }: { t: PaperTrade; expanded: boolean
           {t.buy_on} → {t.sell_on}
         </td>
         <td className="text-right">{qty(t.qty)}</td>
-        <td className={cn("text-right", pnlClass(t.expected_net_usd))}>{signedUsd(t.expected_net_usd)}</td>
-        <td className={cn("text-right", pnlClass(t.pnl_usd))}>{signedUsd(t.pnl_usd)}</td>
-        <td className={cn("text-right font-medium", pnlClass(t.pnl_inr))}>{signedInr(t.pnl_inr)}</td>
+        <td className={cn("text-right", pnlClass(t.expected_net_usd))}>{signedUsdt(t.expected_net_usd)}</td>
+        <td className={cn("text-right font-medium", pnlClass(t.pnl_usdt))}>{signedUsdt(t.pnl_usdt)}</td>
         <td className={cn("text-right font-medium", pnlClass(t.return_pct))}>
           {t.return_pct != null ? pct(t.return_pct, 2, true) : DASH}
-          <div className="text-muted-foreground text-[10px]">on {inr(t.capital_inr)}</div>
+          <div className="text-muted-foreground text-[10px]">on {usdt(t.capital_usdt)}</div>
         </td>
         <td>
           <Badge variant={win ? "secondary" : "destructive"}>{win ? "profit" : "loss"}</Badge>{" "}
@@ -423,11 +385,22 @@ function ClosedRow({ t, expanded, onToggle }: { t: PaperTrade; expanded: boolean
       </tr>
       {expanded && (
         <tr>
-          <td colSpan={9} className="p-0">
+          <td colSpan={8} className="p-0">
             <LegTable legs={t.legs} />
           </td>
         </tr>
       )}
     </>
+  );
+}
+
+/** Big stat value with a smaller unit, so "4,997.59 USDT" stays on one line. */
+function Amount({ text }: { text: string }) {
+  const unit = text.endsWith(" USDT");
+  return (
+    <span className="whitespace-nowrap">
+      {unit ? text.slice(0, -5) : text}
+      {unit && <span className="text-muted-foreground ml-1 text-xs font-medium">USDT</span>}
+    </span>
   );
 }

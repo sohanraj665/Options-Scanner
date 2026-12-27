@@ -3,8 +3,8 @@
 A paper trade is one Cross Scanner pair in one direction: a long leg (bought at the ask) and a
 short leg (sold at the bid) of the same option on two venues, same quantity.
 
-Every USD cash flow of a leg is converted to INR at THAT leg's venue rate (app.analytics.fx),
-on the executable side: money paid converts at the ask, money received at the bid.
+The wallet is in USDT. Delta India quotes and settles options in USD and Bybit in USDT; both
+are booked 1:1 into the USDT wallet (ASSUMPTION: 1 USD = 1 USDT, no conversion fee).
 
 Per leg, signed USD cash flows (positive = received):
     entry       premium = -ask*qty (long) | +bid*qty (short);   cash = premium - trading fee
@@ -14,12 +14,12 @@ Per leg, signed USD cash flows (positive = received):
 Trading fee  = qty * min(taker * index, cap * price) * GST          (app.analytics.fees)
 Settlement   = qty * min(delivery * index, cap * V) * GST, 0 on Bybit-family daily expiries
 
-Account:
-    cash_inr      += every leg cash flow in INR
-    margin_inr     = blocked for each OPEN short leg: rate * index * qty, in INR (ASSUMPTION)
-    available_inr  = cash_inr - margin_inr
-    equity_inr     = cash_inr + liquidation value of open legs (close now at bid/ask, after fees)
-To open, available_inr must cover the premium paid + all entry fees + the new margin. Premium
+Account (USDT):
+    cash       += every leg cash flow
+    margin      = blocked for each OPEN short leg: rate * index * qty (ASSUMPTION)
+    available   = cash - margin
+    equity      = cash + liquidation value of open legs (close now at bid/ask, after fees)
+To open, available must cover the premium paid + all entry fees + the new margin. Premium
 received on the short leg sits on the other venue, so it does not fund the long leg.
 """
 
@@ -29,7 +29,6 @@ from decimal import ROUND_FLOOR, Decimal
 
 from app.analytics.cross import CrossPair, Direction
 from app.analytics.fees import FeeProfile, settlement_fee, trading_fee
-from app.analytics.fx import FxRate
 from app.analytics.options import OptionQuote
 from app.analytics.pricing import Evaluation, ProfileFor, decimal_lcm, evaluate, floor_to_step
 from app.venues.registry import DataSource
@@ -44,15 +43,13 @@ class PaperError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Fill:
-    """One USD cash flow of one leg, with its INR conversion."""
+    """One cash flow of one leg, in USD (= USDT in the wallet)."""
 
     price: Decimal  # USD per unit (option price, or settlement value V)
     qty: Decimal
     gross_usd: Decimal  # signed premium / payoff
     fee_usd: Decimal  # >= 0
     cash_usd: Decimal  # gross - fee
-    fx: Decimal  # INR per USD actually applied
-    cash_inr: Decimal
     index: Decimal  # index / underlying price used for the fee notional
 
 
@@ -66,9 +63,7 @@ class LegPlan:
     quote: OptionQuote
     entry: Fill
     margin_usd: Decimal
-    margin_inr: Decimal
-    fx_kind: str
-    settle_est: Fill  # held to expiry at today's forward and today's FX (estimate)
+    settle_est: Fill  # held to expiry at today's forward (estimate)
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,35 +76,33 @@ class OpenPlan:
     legs: list[LegPlan]
     evaluation: Evaluation  # the scanner's per-unit numbers at the moment of opening
     expected_net_usd: Decimal  # scanner net * qty
-    entry_cash_inr: Decimal  # sum of entry cash flows
-    margin_inr: Decimal
-    required_inr: Decimal  # premium paid + fees + margin
-    expected_inr: Decimal  # entry + estimated settlement cash, INR (held to expiry)
+    entry_cash_usdt: Decimal  # sum of entry cash flows
+    margin_usdt: Decimal
+    required_usdt: Decimal  # premium paid + fees + margin
+    expected_usdt: Decimal  # entry + estimated settlement cash (held to expiry)
     warnings: list[str] = field(default_factory=list)
 
 
-def _fill(gross_usd: Decimal, fee_usd: Decimal, price: Decimal, qty: Decimal, index: Decimal, fx: FxRate) -> Fill:
-    cash = gross_usd - fee_usd
-    rate = fx.bid if cash >= 0 else fx.ask
-    return Fill(price=price, qty=qty, gross_usd=gross_usd, fee_usd=fee_usd, cash_usd=cash, fx=rate,
-                cash_inr=cash * rate, index=index)
+def _fill(gross_usd: Decimal, fee_usd: Decimal, price: Decimal, qty: Decimal, index: Decimal) -> Fill:
+    return Fill(price=price, qty=qty, gross_usd=gross_usd, fee_usd=fee_usd, cash_usd=gross_usd - fee_usd,
+                index=index)
 
 
 def fee_index(q: OptionQuote) -> Decimal:
     return q.index or q.forward or q.strike
 
 
-def entry_fill(q: OptionQuote, side: Side, qty: Decimal, prof: FeeProfile, fx: FxRate) -> Fill:
+def entry_fill(q: OptionQuote, side: Side, qty: Decimal, prof: FeeProfile) -> Fill:
     price = q.ask if side == "long" else q.bid
     if price is None:
         raise PaperError(f"no {'ask' if side == 'long' else 'bid'} for {q.symbol}")
     idx = fee_index(q)
     fee = trading_fee(prof, price, idx).total * qty
     gross = -price * qty if side == "long" else price * qty
-    return _fill(gross, fee, price, qty, idx, fx)
+    return _fill(gross, fee, price, qty, idx)
 
 
-def exit_fill(q: OptionQuote, side: Side, qty: Decimal, prof: FeeProfile, fx: FxRate) -> Fill:
+def exit_fill(q: OptionQuote, side: Side, qty: Decimal, prof: FeeProfile) -> Fill:
     """Close an open leg now: a long sells at the bid, a short buys back at the ask."""
     price = q.bid if side == "long" else q.ask
     if price is None:
@@ -117,10 +110,10 @@ def exit_fill(q: OptionQuote, side: Side, qty: Decimal, prof: FeeProfile, fx: Fx
     idx = fee_index(q)
     fee = trading_fee(prof, price, idx).total * qty
     gross = price * qty if side == "long" else -price * qty
-    return _fill(gross, fee, price, qty, idx, fx)
+    return _fill(gross, fee, price, qty, idx)
 
 
-def mark_fill(q: OptionQuote, side: Side, qty: Decimal, prof: FeeProfile, fx: FxRate) -> Fill | None:
+def mark_fill(q: OptionQuote, side: Side, qty: Decimal, prof: FeeProfile) -> Fill | None:
     """Valuation only (not executable): close at the exchange mark when the needed side of the book is empty.
 
     Fee uses the notional leg of the trading-fee formula: qty x taker x index x GST.
@@ -130,7 +123,7 @@ def mark_fill(q: OptionQuote, side: Side, qty: Decimal, prof: FeeProfile, fx: Fx
     idx = fee_index(q)
     fee = prof.taker_rate * idx * qty * prof.gst_multiplier
     gross = q.mark * qty if side == "long" else -q.mark * qty
-    return _fill(gross, fee, q.mark, qty, idx, fx)
+    return _fill(gross, fee, q.mark, qty, idx)
 
 
 def intrinsic(strike: Decimal, option_type: str, underlying: Decimal) -> Decimal:
@@ -147,13 +140,13 @@ def underlying_from_value(strike: Decimal, option_type: str, value: Decimal) -> 
 
 def settle_fill(
     side: Side, qty: Decimal, value: Decimal, index: Decimal, is_daily: bool, prof: FeeProfile,
-    delivery_rate: Decimal | None, fx: FxRate,
+    delivery_rate: Decimal | None,
 ) -> Fill:
     """Cash settlement of one leg at settlement value V (USD per unit, >= 0)."""
     v = max(value, ZERO)
     fee = settlement_fee(prof, v, index, is_daily, delivery_rate).total * qty
     gross = v * qty if side == "long" else -v * qty
-    return _fill(gross, fee, v, qty, index, fx)
+    return _fill(gross, fee, v, qty, index)
 
 
 def short_margin_usd(q: OptionQuote, qty: Decimal, rate: Decimal) -> Decimal:
@@ -188,7 +181,6 @@ def plan_open(
     qty: Decimal,
     profile_for: ProfileFor,
     venue_for: dict[DataSource, tuple[str, str]],  # source -> (venue_code, display name)
-    fx_for: dict[str, FxRate],
     margin_rate: Decimal,
     now: datetime,
     stale_s: float,
@@ -217,79 +209,68 @@ def plan_open(
     for leg in legs:
         q = leg.quote
         code, name = venue_for[q.source]
-        fx = fx_for.get(code)
-        if fx is None:
-            raise PaperError(f"no INR rate for {name} right now; try again shortly")
         prof = profile_for(q.source)
         side: Side = "long" if leg.side == "buy" else "short"
-        entry = entry_fill(q, side, qty, prof, fx)
+        entry = entry_fill(q, side, qty, prof)
         m_usd = short_margin_usd(q, qty, margin_rate) if side == "short" else ZERO
-        m_inr = m_usd * fx.ask
         fwd = q.forward or q.index or q.strike
-        settle_est = settle_fill(side, qty, q.intrinsic_at(fwd), fwd, q.is_daily, prof, _delivery_rate(q), fx)
+        settle_est = settle_fill(side, qty, q.intrinsic_at(fwd), fwd, q.is_daily, prof, _delivery_rate(q))
         plans.append(LegPlan(
             source=q.source, venue_code=code, venue_name=name, symbol=q.symbol, side=side, quote=q,
-            entry=entry, margin_usd=m_usd, margin_inr=m_inr, fx_kind=fx.kind, settle_est=settle_est,
+            entry=entry, margin_usd=m_usd, settle_est=settle_est,
         ))
 
-    entry_inr = sum((p.entry.cash_inr for p in plans), ZERO)
-    margin = sum((p.margin_inr for p in plans), ZERO)
-    required = required_capital_inr(
-        [(p.entry.cash_inr, p.entry.fee_usd, p.entry.fx, p.margin_inr) for p in plans]
-    )
+    entry_cash = sum((p.entry.cash_usd for p in plans), ZERO)
+    margin = sum((p.margin_usd for p in plans), ZERO)
+    required = required_capital([(p.entry.cash_usd, p.entry.fee_usd, p.margin_usd) for p in plans])
     warnings = []
     if pair.settle_gap_hours:
         warnings.append(
             f"Legs settle {abs(pair.settle_gap_hours):g} h apart: one leg stays open alone in between "
             "(settlement-gap risk)."
         )
-    rates = {p.venue_code: p.entry.fx for p in plans}
-    if len(set(rates.values())) > 1:
-        warnings.append(
-            "The two venues convert USD to INR at different rates, so INR profit differs from USD profit "
-            "and moves with the settlement value."
-        )
     return OpenPlan(
         direction=direction, qty=qty, qty_step=step, min_qty=min_qty, max_qty=ev.max_qty, legs=plans,
-        evaluation=ev, expected_net_usd=ev.net * qty, entry_cash_inr=entry_inr, margin_inr=margin,
-        required_inr=required,
-        expected_inr=entry_inr + sum((p.settle_est.cash_inr for p in plans), ZERO),
+        evaluation=ev, expected_net_usd=ev.net * qty, entry_cash_usdt=entry_cash, margin_usdt=margin,
+        required_usdt=required,
+        expected_usdt=entry_cash + sum((p.settle_est.cash_usd for p in plans), ZERO),
         warnings=warnings,
     )
 
 
-def required_capital_inr(legs: list[tuple[Decimal, Decimal, Decimal, Decimal]]) -> Decimal:
-    """Money a trade ties up, from its legs' (entry cash INR, entry fee USD, fx, margin INR).
+def required_capital(legs: list[tuple[Decimal, Decimal, Decimal]]) -> Decimal:
+    """USDT a trade ties up, from its legs' (entry cash, entry fee, margin).
 
     Premium + fees paid on legs that pay, plus the fee netted from a received premium (it
     must exist too), plus margin blocked on short legs.
     """
-    paid = sum((-cash for cash, _, _, _ in legs if cash < 0), ZERO)
-    fees_on_received = sum((fee * fx for cash, fee, fx, _ in legs if cash >= 0), ZERO)
-    margin = sum((m for _, _, _, m in legs), ZERO)
+    paid = sum((-cash for cash, _, _ in legs if cash < 0), ZERO)
+    fees_on_received = sum((fee for cash, fee, _ in legs if cash >= 0), ZERO)
+    margin = sum((m for _, _, m in legs), ZERO)
     return paid + fees_on_received + margin
 
 
-def return_pct(pnl_inr: Decimal | None, capital_inr: Decimal | None) -> float | None:
+def return_pct(pnl: Decimal | None, capital: Decimal | None) -> float | None:
     """P&L as a percentage of the capital the trade tied up (None when undefined)."""
-    if pnl_inr is None or capital_inr is None or capital_inr <= 0:
+    if pnl is None or capital is None or capital <= 0:
         return None
-    return float(pnl_inr / capital_inr * 100)
+    return float(pnl / capital * 100)
 
 
-def max_affordable_qty(plan_per_step: OpenPlan, available_inr: Decimal) -> Decimal:
+def max_affordable_qty(plan_per_step: OpenPlan, available: Decimal) -> Decimal:
     """Largest multiple of the lot step that the available balance covers (linear in qty)."""
-    per_step = plan_per_step.required_inr / plan_per_step.qty * plan_per_step.qty_step
+    per_step = plan_per_step.required_usdt / plan_per_step.qty * plan_per_step.qty_step
     if per_step <= 0:
         return ZERO
-    steps = (available_inr / per_step).to_integral_value(rounding=ROUND_FLOOR)
+    steps = (available / per_step).to_integral_value(rounding=ROUND_FLOOR)
     return max(steps, ZERO) * plan_per_step.qty_step
 
 
-def check_affordable(plan: OpenPlan, available_inr: Decimal) -> None:
-    if plan.required_inr > available_inr:
+def check_affordable(plan: OpenPlan, available: Decimal) -> None:
+    if plan.required_usdt > available:
         raise PaperError(
-            f"needs ₹{plan.required_inr:,.2f} (premium + fees + margin) but only ₹{available_inr:,.2f} is available"
+            f"needs {plan.required_usdt:,.2f} USDT (premium + fees + margin) but only "
+            f"{available:,.2f} USDT is available"
         )
 
 

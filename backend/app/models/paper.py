@@ -1,4 +1,4 @@
-"""Paper trading storage (simulated trades only; see app.analytics.paper)."""
+"""Paper trading storage (simulated trades only; see app.analytics.paper). Amounts in USDT/USD."""
 
 from datetime import date, datetime
 from decimal import Decimal
@@ -18,8 +18,8 @@ class PaperAccount(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, server_default=func.now(), nullable=False)
     reset_at: Mapped[datetime] = mapped_column(UtcDateTime, server_default=func.now(), nullable=False)
     resets: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    starting_inr: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
-    cash_inr: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+    starting_usdt: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+    cash_usdt: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
 
 
 class PaperTrade(Base):
@@ -48,11 +48,10 @@ class PaperTrade(Base):
     expected_gross_unit: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
     expected_net_unit: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
     expected_net_usd: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
-    expected_inr: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+    expected_usdt: Mapped[Decimal] = mapped_column(PRICE, nullable=False)  # held to expiry, estimate
     gap_hours: Mapped[float] = mapped_column(Float, nullable=False)
     gap_risk_1sigma: Mapped[float | None] = mapped_column(Float, nullable=True)
-    realized_usd: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
-    realized_inr: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    realized_usdt: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
 
 
 class PaperLeg(Base):
@@ -76,21 +75,16 @@ class PaperLeg(Base):
     delivery_fee_rate: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
     qty: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False)  # open | closed | settled
-    fx_kind: Mapped[str] = mapped_column(String(8), nullable=False)
 
     entry_price: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
     entry_fee_usd: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
     entry_cash_usd: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
-    entry_fx: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
-    entry_cash_inr: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
     entry_index: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
-    margin_inr: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+    margin_usdt: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
 
     exit_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     exit_price: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)  # price, or settlement value V
     exit_fee_usd: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
     exit_cash_usd: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
-    exit_fx: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
-    exit_cash_inr: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
     exit_index: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
     settle_method: Mapped[str | None] = mapped_column(String(16), nullable=True)  # official | index_twap | index_last

@@ -67,17 +67,16 @@ const FORMULAS: { title: string; lines: string[]; why?: string }[] = [
     why: "This is the main reason a cross-venue 'arbitrage' is not risk-free here.",
   },
   {
-    title: "Paper trading (simulated, virtual ₹2,00,000)",
+    title: "Paper trading (simulated, virtual 5,000 USDT)",
     lines: [
       "fill: long leg at best ask, short leg at best bid of the latest scan; qty ≤ top-of-book size, multiple of the common lot step",
-      "INR: each leg at its own venue rate — Delta India fixed 1 USD = ₹85; Bybit-backed venues live USDT/INR",
-      "money received converts at the rate's bid, money paid at its ask",
+      "wallet in USDT: Bybit-backed legs settle in USDT; Delta India's USD amounts count 1:1 (assumption: 1 USD = 1 USDT)",
       "margin blocked per short leg = 15% × index × qty (assumption, PAPER_SHORT_MARGIN_RATE)",
       "close now: long sells at bid, short buys at ask, trading fee + GST again",
       "expiry: each leg settles at its own time; Delta = official settlement price, Bybit = est. 30-min index average",
-      "trade P&L = sum of every leg cash flow, shown in USD and INR",
+      "trade P&L (USDT) = sum of every leg cash flow; return % = P&L ÷ capital tied up (premium + fees + margin)",
     ],
-    why: "Shows whether a scanner edge survives the round trip: spread on exit, fees on both sides, the settlement gap and INR conversion.",
+    why: "Shows whether a scanner edge survives the round trip: spread on exit, fees on both sides and the settlement gap.",
   },
   {
     title: "Implied volatility & greeks (Black-76, r = 0)",
@@ -159,8 +158,8 @@ export default function MethodologyPage() {
           </table>
         </div>
         <p className="text-muted-foreground mt-1 text-[11px]">
-          “Assumed” values come from public pages or app defaults that could not be confirmed. Treat their net edges as estimates. INR conversion
-          and deposit/withdrawal costs are not included.
+          “Assumed” values come from public pages or app defaults that could not be confirmed. Treat their net edges as estimates. Deposit,
+          withdrawal and USD/USDT conversion costs are not included.
         </p>
       </section>
 

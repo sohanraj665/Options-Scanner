@@ -292,7 +292,7 @@ def cross_detail(
     if not ctx.venue_fees.verified:
         notes.append(f"{ctx.venue.display_name} fee profile contains assumptions: {ctx.venue_fees.notes}")
     notes.append(f"{ctx.venue.display_name} prices are Bybit's order book (evidence: "
-                 f"{ctx.venue.source_confidence.value}); the venue's own app may add markups or INR conversion.")
+                 f"{ctx.venue.source_confidence.value}); the venue's own app may add markups.")
     return s.CrossDetail(
         row=row,
         legs=[leg_out(ctx, lc) for lc in ev.legs],

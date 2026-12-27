@@ -8,8 +8,7 @@ Two separate ideas are kept apart on purpose:
   research traces back to Bybit (CoinSwitch, Shark Exchange, CoinDCX) are shown under
   their own names, but their data source stays `bybit` and the evidence confidence is
   always exposed so the UI never presents Bybit prices as first-party quotes from those
-  apps. Venue fees + GST live in app.analytics.fees; per-venue INR rates (paper trading
-  only) in app.analytics.fx.
+  apps. Venue fees + GST live in app.analytics.fees.
 
 Evidence: docs/exchange-feasibility/liquidity_source_*.md (researched 2026-12-23..26).
 """

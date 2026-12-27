@@ -9,29 +9,12 @@ import { ApiError, apiFetch, getJson } from "@/lib/api";
 import type { Direction } from "@/lib/api";
 import type { VenueCode } from "@/components/venue-context";
 
-export type FxRate = {
-  venue_code: string;
-  venue_name: string;
-  pair: string;
-  bid: number;
-  ask: number;
-  mid: number;
-  kind: "fixed" | "live" | "proxy";
-  source: string;
-  as_of: string | null;
-  note: string;
-};
-
-export type FxStatus = { rates: FxRate[]; usdt_inr_error: string | null; usdt_inr_checked_at: string | null };
-
 export type Fill = {
   price: number;
   qty: number;
   gross_usd: number;
   fee_usd: number;
   cash_usd: number;
-  fx: number;
-  cash_inr: number;
   index: number;
 };
 
@@ -42,10 +25,8 @@ export type PreviewLeg = {
   symbol: string;
   side: "long" | "short";
   expiry: string;
-  fx_kind: string;
   entry: Fill;
   margin_usd: number;
-  margin_inr: number;
   settle_est: Fill;
 };
 
@@ -64,11 +45,11 @@ export type Preview = {
   expected_gross_unit: number | null;
   expected_net_unit: number | null;
   expected_net_usd: number | null;
-  entry_cash_inr: number | null;
-  margin_inr: number | null;
-  required_inr: number | null;
-  available_inr: number | null;
-  expected_inr: number | null;
+  entry_cash_usdt: number | null;
+  margin_usdt: number | null;
+  required_usdt: number | null;
+  available_usdt: number | null;
+  expected_usdt: number | null;
   warnings: string[];
 };
 
@@ -82,23 +63,17 @@ export type PaperLeg = {
   qty: number;
   expiry: string;
   status: "open" | "closed" | "settled";
-  fx_kind: string;
   entry_price: number;
   entry_fee_usd: number;
   entry_cash_usd: number;
-  entry_fx: number;
-  entry_cash_inr: number;
-  margin_inr: number;
+  margin_usdt: number;
   exit_at: string | null;
   exit_price: number | null;
   exit_fee_usd: number | null;
   exit_cash_usd: number | null;
-  exit_fx: number | null;
-  exit_cash_inr: number | null;
   settle_method: string | null;
   now_price: number | null;
   now_cash_usd: number | null;
-  now_cash_inr: number | null;
   now_basis: "executable" | "mark" | "intrinsic" | "none" | null;
 };
 
@@ -121,12 +96,11 @@ export type PaperTrade = {
   sell_on: string;
   expected_net_unit: number;
   expected_net_usd: number;
-  expected_inr: number;
+  expected_usdt: number;
   gap_hours: number;
   gap_risk_1sigma: number | null;
-  pnl_usd: number | null;
-  pnl_inr: number | null;
-  capital_inr: number;
+  pnl_usdt: number | null;
+  capital_usdt: number;
   return_pct: number | null;
   expected_return_pct: number | null;
   can_close: boolean;
@@ -142,12 +116,11 @@ export type PaperStats = {
   winners: number;
   losers: number;
   win_rate: number | null;
-  realized_inr: number;
-  realized_usd: number;
-  capital_closed_inr: number;
+  realized_usdt: number;
+  capital_closed_usdt: number;
   return_on_capital_pct: number | null;
   expected_usd_closed: number;
-  unrealized_inr: number;
+  unrealized_usdt: number;
   fees_usd: number;
 };
 
@@ -156,16 +129,15 @@ export type PaperAccount = {
   created_at: string;
   reset_at: string;
   resets: number;
-  starting_inr: number;
-  cash_inr: number;
-  margin_inr: number;
-  available_inr: number;
-  open_value_inr: number;
-  equity_inr: number;
-  pnl_inr: number;
+  starting_usdt: number;
+  cash_usdt: number;
+  margin_usdt: number;
+  available_usdt: number;
+  open_value_usdt: number;
+  equity_usdt: number;
+  pnl_usdt: number;
   pnl_pct: number;
   margin_rate: number;
-  fx: FxStatus;
   stats: PaperStats;
   open_trades: PaperTrade[];
   closed_trades: PaperTrade[];
@@ -244,18 +216,17 @@ export function usePaperAccountId() {
   return { id, error, retry };
 }
 
-/** "₹2,00,000.00" in the Indian digit grouping. */
-const inrFmt = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-export function inr(v: number | null | undefined): string {
+/** "5,000.00 USDT". */
+const usdtFmt = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export function usdt(v: number | null | undefined): string {
   if (v === null || v === undefined || Number.isNaN(v)) return "—";
-  return `${v < 0 ? "−" : ""}₹${inrFmt.format(Math.abs(v))}`;
+  return `${v < 0 ? "−" : ""}${usdtFmt.format(Math.abs(v))} USDT`;
 }
-export function signedInr(v: number | null | undefined): string {
+export function signedUsdt(v: number | null | undefined): string {
   if (v === null || v === undefined || Number.isNaN(v)) return "—";
-  return `${v > 0 ? "+" : v < 0 ? "−" : ""}₹${inrFmt.format(Math.abs(v))}`;
+  return `${v > 0 ? "+" : v < 0 ? "−" : ""}${usdtFmt.format(Math.abs(v))} USDT`;
 }
 
-export const FX_KIND_LABEL: Record<string, string> = { fixed: "fixed", live: "live", proxy: "proxy" };
 export const SETTLE_METHOD_LABEL: Record<string, string> = {
   official: "official settlement price",
   index_twap: "est. 30-min index average",

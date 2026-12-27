@@ -43,7 +43,7 @@ const STEPS: { icon: LucideIcon; title: string; body: string; href: string; cta:
   },
   {
     icon: Wallet,
-    title: "Practise with ₹2 lakh",
+    title: "Practise with 5,000 USDT",
     body: "Open any scanner row and press “Place paper trade”. It uses live prices and real fees, with virtual money.",
     href: "/paper",
     cta: "Open Paper Trading",
@@ -64,7 +64,7 @@ const RISKS: { icon: LucideIcon; title: string; body: string }[] = [
   {
     icon: Percent,
     title: "Fees and conversion",
-    body: "Some venue fees are assumed, and each venue converts USD to INR at its own rate (Delta: fixed ₹85).",
+    body: "Some venue fees are assumed, and the venue apps may add their own markups or deposit and withdrawal costs.",
   },
   {
     icon: AlertTriangle,

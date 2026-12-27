@@ -6,14 +6,14 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import type { VenueCode } from "@/components/venue-context";
 import type { Direction } from "@/lib/api";
-import { num, pct, pnlClass, qty as fmtQty, signedUsd, usd } from "@/lib/format";
-import { inr, postJson, signedInr, usePaperAccountId, type Preview } from "@/lib/paper";
+import { num, pct, pnlClass, qty as fmtQty } from "@/lib/format";
+import { postJson, signedUsdt, usdt, usePaperAccountId, type Preview } from "@/lib/paper";
 import { friendlyError } from "@/lib/friendly-error";
 import { cn } from "@/lib/utils";
 
 const REFRESH_MS = 10_000;
 
-/** Simulated trade on this pair: live preview (prices, fees, INR, margin), then one click to open it. */
+/** Simulated trade on this pair: live preview (prices, fees, margin in USDT), then one click to open it. */
 export function PaperTradePanel({
   pairKey,
   direction,
@@ -87,7 +87,7 @@ export function PaperTradePanel({
     <section className="border-brand/35 bg-brand-soft/40 rounded-xl border p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">
-          Paper trade <Badge variant="secondary" className="ml-1">simulated · virtual ₹</Badge>
+          Paper trade <Badge variant="secondary" className="ml-1">simulated · virtual USDT</Badge>
         </h3>
         <Link href="/paper" className="text-xs text-sky-300 underline-offset-2 hover:underline">
           Open Paper Trading →
@@ -123,7 +123,7 @@ export function PaperTradePanel({
           step {fmtQty(p?.qty_step)} · top-of-book max {fmtQty(p?.max_qty)} · affordable max{" "}
           {fmtQty(p?.max_affordable_qty)}
           <br />
-          available {inr(p?.available_inr)}
+          available {usdt(p?.available_usdt)}
         </div>
         <button
           type="button"
@@ -153,11 +153,9 @@ export function PaperTradePanel({
               <tr>
                 <th>Leg</th>
                 <th className="text-right">Price</th>
-                <th className="text-right">Fee (USD)</th>
-                <th className="text-right">Cash (USD)</th>
-                <th className="text-right">INR rate</th>
-                <th className="text-right">Cash (INR)</th>
-                <th className="text-right">Margin (INR)</th>
+                <th className="text-right">Fee (USDT)</th>
+                <th className="text-right">Cash (USDT)</th>
+                <th className="text-right">Margin (USDT)</th>
               </tr>
             </thead>
             <tbody>
@@ -170,29 +168,25 @@ export function PaperTradePanel({
                     {l.side === "long" ? "Buy" : "Sell"} on {l.venue_name}
                   </td>
                   <td className="text-right">{num(l.entry.price)}</td>
-                  <td className="text-right">{usd(l.entry.fee_usd, 4)}</td>
-                  <td className={cn("text-right", pnlClass(l.entry.cash_usd))}>{signedUsd(l.entry.cash_usd)}</td>
-                  <td className="text-right" title={l.fx_kind}>
-                    {num(l.entry.fx, 2)} <span className="text-muted-foreground text-[10px]">{l.fx_kind}</span>
-                  </td>
-                  <td className={cn("text-right", pnlClass(l.entry.cash_inr))}>{signedInr(l.entry.cash_inr)}</td>
-                  <td className="text-right">{l.margin_inr ? inr(l.margin_inr) : "—"}</td>
+                  <td className="text-right">{num(l.entry.fee_usd, 4)}</td>
+                  <td className={cn("text-right", pnlClass(l.entry.cash_usd))}>{signedUsdt(l.entry.cash_usd)}</td>
+                  <td className="text-right">{l.margin_usd ? usdt(l.margin_usd) : "—"}</td>
                 </tr>
               ))}
             </tbody>
           </table>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Mini label="Scanner net (USD)" value={signedUsd(p.expected_net_usd)} cls={pnlClass(p.expected_net_usd)} />
-            <Mini label="Needs (premium+fees+margin)" value={inr(p.required_inr)} />
-            <Mini label="Margin blocked" value={inr(p.margin_inr)} />
+            <Mini label="Scanner net" value={signedUsdt(p.expected_net_usd)} cls={pnlClass(p.expected_net_usd)} />
+            <Mini label="Needs (premium+fees+margin)" value={usdt(p.required_usdt)} />
+            <Mini label="Margin blocked" value={usdt(p.margin_usdt)} />
             <Mini
-              label="Expected INR if held to expiry"
+              label="Expected if held to expiry"
               value={
-                p.expected_inr != null && p.required_inr
-                  ? `${signedInr(p.expected_inr)} (${pct((p.expected_inr / p.required_inr) * 100, 2, true)})`
-                  : signedInr(p.expected_inr)
+                p.expected_usdt != null && p.required_usdt
+                  ? `${signedUsdt(p.expected_usdt)} (${pct((p.expected_usdt / p.required_usdt) * 100, 2, true)})`
+                  : signedUsdt(p.expected_usdt)
               }
-              cls={pnlClass(p.expected_inr)}
+              cls={pnlClass(p.expected_usdt)}
             />
           </div>
           {p.warnings.length > 0 && (
@@ -203,8 +197,8 @@ export function PaperTradePanel({
             </ul>
           )}
           <p className="text-muted-foreground mt-2 text-[11px]">
-            Filled at the best bid/ask of the latest scan. INR uses each venue&apos;s own rate. &quot;Expected INR&quot;
-            assumes settlement at today&apos;s forward and today&apos;s rates.
+            Filled at the best bid/ask of the latest scan. Delta&apos;s USD counts 1:1 as USDT. &quot;Expected&quot;
+            assumes settlement at today&apos;s forward.
           </p>
         </>
       )}

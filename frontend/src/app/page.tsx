@@ -47,7 +47,7 @@ const ONBOARDING = [
   { icon: ScanSearch, title: "Find a price gap", text: "Cross Scanner, after all fees", href: "/scanner" },
   { icon: ShieldCheck, title: "Check the risk", text: "Prefer Low-risk rows", href: "/guide" },
   { icon: Timer, title: "See how long it lasts", text: "Persistence analytics", href: "/persistence" },
-  { icon: Wallet, title: "Practise with ₹2 lakh", text: "Paper trading, live prices", href: "/paper" },
+  { icon: Wallet, title: "Practise with 5,000 USDT", text: "Paper trading, live prices", href: "/paper" },
 ];
 
 export default function Dashboard() {

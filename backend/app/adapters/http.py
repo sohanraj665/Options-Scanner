@@ -1,6 +1,7 @@
 """Shared HTTP helper for public market-data GETs (no auth, retries on transient errors)."""
 
 import asyncio
+from typing import Any
 
 import httpx
 
@@ -20,7 +21,7 @@ class PublicHttp:
         )
         self._retries = retries
 
-    async def get_json(self, path: str, params: dict | None = None) -> dict:
+    async def get_json(self, path: str, params: dict | None = None) -> Any:
         last_exc: Exception | None = None
         for attempt in range(self._retries + 1):
             try:

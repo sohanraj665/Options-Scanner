@@ -4,6 +4,7 @@ All settings come from environment variables (or a local `.env` file that is nev
 committed). Secrets such as database passwords have no defaults in source code.
 """
 
+from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
@@ -44,6 +45,18 @@ class Settings(BaseSettings):
     instrument_refresh_seconds: float = 600.0
     persist_interval_seconds: float = 60.0
     stale_quote_seconds: float = 60.0
+
+    # Paper trading (simulated only - no orders ever leave the platform).
+    paper_enabled: bool = True
+    paper_starting_inr: Decimal = Decimal("200000")
+    # Delta Exchange India books every USD amount at a fixed INR rate (its user guide: 1 USD = 85 INR).
+    delta_usd_inr_rate: Decimal = Decimal("85")
+    # Public USDT/INR ticker (no key) used for the Bybit-backed venues; see app/analytics/fx.py.
+    coindcx_rest_base_url: str = "https://api.coindcx.com"
+    fx_refresh_seconds: float = 30.0
+    # ASSUMPTION: margin blocked for a short option leg, as a fraction of index notional.
+    paper_short_margin_rate: Decimal = Decimal("0.15")
+    settle_check_seconds: float = 60.0
 
 
 @lru_cache

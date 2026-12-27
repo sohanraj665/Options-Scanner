@@ -11,6 +11,7 @@ An analytics-only platform for crypto options arbitrage on BTC, ETH and XAUT (go
 | **Dashboard** `/` | Live KPIs, feed health per source, top cross-venue edges and strategy violations after fees, infrastructure status |
 | **Cross Scanner** `/scanner` | Delta Exchange India vs the selected Indian venue for every matching contract, in both directions. Columns: executable bid/ask with size, Diff $ / %, fees (trading + estimated settlement, incl. GST), **net**, max executable qty (common lot step), net at qty, Black-76 IV on both venues, settlement-gap risk, edge/risk, flags. Filters, sort, pause and a refresh countdown. Click a row for the **step-by-step calculation**, per-leg fee breakdown, live order books, profit ladder and Diff $ history |
 | **Persistence** `/persistence` | How long each cross-venue edge stays tradable after fees: survival curve (Kaplan-Meier, censoring-aware), duration histogram, share lasting longer than 10 s / 1 min / 5 min, breakdown by asset and edge size, live and recently ended opportunities, and a plain-language verdict on whether alert-based trading can work. The Cross Scanner also shows a "Live for" age per row |
+| **Paper Trading** `/paper` | Practise Cross Scanner pairs with a **virtual ₹2,00,000** per browser (no login). "Place paper trade" in a scanner row's detail opens both legs at the live best bid/ask, with venue fees + GST. Each leg converts to INR at its own venue's rate (Delta India fixed ₹85/USD; Bybit-backed venues use the live public USDT/INR rate). Short legs block margin (15% of notional, an assumption). Close at any time at executable prices, or let each leg settle automatically at its own expiry. Shows realised and mark-to-market P&L in USD and INR, and how much of the scanner's promised edge was actually captured. **Simulated only: no order is ever sent** |
 | **Strategy Scanner** `/strategies` | No-arbitrage bound violations on executable prices: vertical monotonicity / width bound, butterfly convexity, box long/short (with implied yield), calendar (time value, soft), cross-venue synthetic forward. Fees for every leg |
 | **Option Chain** `/chain` | Calls/puts with model IV (exchange IV alongside), delta, vega, theta, plus an IV smile comparing both venues |
 | **Synthetic Forwards** `/forwards` | Put-call-parity forwards per expiry, basis and annualized basis term structure, cross-venue forward edge |
@@ -21,6 +22,7 @@ Key modelling choices:
 - Bybit settles 08:00 UTC and Delta 12:00 UTC (XAUT 16:00 UTC). Same-date pairs carry **settlement-gap risk** = |Δ| × spot × IV × √(gap/8760), and the platform shows it next to the edge.
 - Delta publishes no per-expiry forward, so its forward comes from put-call parity.
 - Settlement fees are estimated from intrinsic value at today's forward.
+- Paper trades settle on Delta's official settlement price. For Bybit-backed legs they use a 30-minute average of the stored Bybit index, as an estimate. INR conversion is per venue and uses the executable side: money received converts at the bid, money paid at the ask.
 
 ## Data sources vs. displayed venues
 
@@ -35,7 +37,7 @@ Market data is collected only from those two **data sources**. The UI shows Indi
 | Shark Exchange | Bybit | medium | BTC, ETH |
 | CoinDCX | Bybit | medium | BTC, ETH, XAUT |
 
-Every proxied venue is labelled with its real data source and confidence. Bybit prices are therefore never presented as first-party quotes from those apps. Each venue's trading/delivery fees and 18% GST are applied per leg (`backend/app/analytics/fees.py`). Profiles not confirmed from official sources are marked **assumed** in the UI. INR conversion is not modelled.
+Every proxied venue is labelled with its real data source and confidence. Bybit prices are therefore never presented as first-party quotes from those apps. Each venue's trading/delivery fees and 18% GST are applied per leg (`backend/app/analytics/fees.py`). Profiles not confirmed from official sources are marked **assumed** in the UI. The scanners work in USD/USDT. INR conversion is modelled only in Paper Trading: Delta India books USD at its published fixed rate (₹85), CoinDCX uses its own public USDT/INR quote, and CoinSwitch / Shark use that CoinDCX quote as a labelled **proxy**, since neither publishes a key-free rate.
 
 ## Stack
 
@@ -53,18 +55,21 @@ backend/
   app/
     core/        config (env-based settings), structured logging, UTC helpers
     db/          async engine/session, Redis client, health probes, declarative base
-    models/      SQLAlchemy models: venues, instruments, market_snapshots (hypertable), opportunity_episodes
+    models/      SQLAlchemy models: venues, instruments, market_snapshots (hypertable), opportunity_episodes,
+                 paper_accounts / paper_trades / paper_legs
     schemas/     Pydantic API schemas
     api/         FastAPI routes (health, venues, market/scanner/chain/fees/history). Routes only orchestrate.
     venues/      venue registry (data source -> displayed venue) and DB sync
-    adapters/    public REST adapters: base contract, bybit/, delta_india/ (parse.py = pure parsers)
+    adapters/    public REST adapters: base contract, bybit/, delta_india/ (parse.py = pure parsers),
+                 fx/coindcx.py (public USDT/INR ticker, paper trading only)
     ingestion/   polling service, snapshot persistence (separate from analytics)
     analytics/   pure calculations: options (quotes + Black-76 model), fees, pricing, cross, strategies, risk,
-                 persistence (episode tracker + Kaplan-Meier), engine
-    services/    snapshot -> API view models for the selected Indian venue; persistence episodes load/save
+                 persistence (episode tracker + Kaplan-Meier), fx (INR per venue), paper (simulated fills), engine
+    services/    snapshot -> API view models for the selected Indian venue; persistence episodes load/save;
+                 paper trading (accounts, simulated fills, auto-settlement)
   alembic/       migrations
   tests/         unit + integration tests
-frontend/        Next.js platform: dashboard, cross scanner, persistence, strategies, chain, forwards, methodology
+frontend/        Next.js platform: dashboard, cross scanner, persistence, paper trading, strategies, chain, forwards, methodology
 docs/            Phase 1 exchange feasibility research
 docker-compose.yml, .env.example, .github/workflows/ci.yml
 ```
@@ -199,6 +204,7 @@ All ports are bound to `127.0.0.1` only. If 5432 or 6379 is already used by anot
 
 - Money and sizes: `Decimal` in Python and `NUMERIC(28,12)` in the database. Never float. Our own Black-76 IV/greeks are float model outputs and never feed back into money.
 - Ingestion settings (env): `INGESTION_ENABLED`, `UNDERLYINGS`, `SCAN_INTERVAL_SECONDS` (10), `INSTRUMENT_REFRESH_SECONDS` (600), `PERSIST_INTERVAL_SECONDS` (60), `STALE_QUOTE_SECONDS` (60).
+- Paper trading settings (env): `PAPER_ENABLED`, `PAPER_STARTING_INR` (200000), `DELTA_USD_INR_RATE` (85), `PAPER_SHORT_MARGIN_RATE` (0.15), `FX_REFRESH_SECONDS` (30), `SETTLE_CHECK_SECONDS` (60), `COINDCX_REST_BASE_URL`.
 - Time: timezone-aware UTC everywhere, `TIMESTAMPTZ` in the database.
 - Secrets: only in `.env`. It is git-ignored and has no defaults in code.
 - Logs: structured JSON (`LOG_JSON=false` for console format).

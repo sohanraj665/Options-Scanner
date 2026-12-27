@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { UTCTimestamp } from "lightweight-charts";
 
 import { TimeSeriesChart, type TimePoint } from "@/components/charts/time-series-chart";
+import { PaperTradePanel } from "@/components/paper-trade-panel";
 import { Badge } from "@/components/ui/badge";
 import { ErrorBanner, FlagBadges } from "@/components/ui-bits";
 import type { VenueCode } from "@/components/venue-context";
@@ -76,6 +77,12 @@ export function CrossDetailDrawer({
           {d && (
             <>
               <Summary d={d} />
+              <PaperTradePanel
+                pairKey={pairKey}
+                direction={direction}
+                venueCode={venueCode}
+                defaultQty={d.profit_ladder[0]?.qty ?? null}
+              />
               <Steps d={d} />
               <QuoteCompare a={d.delta_quote} b={d.venue_quote} />
               <section>

@@ -8,12 +8,14 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.adapters.bybit.client import BybitAdapter
 from app.adapters.delta_india.client import DeltaIndiaAdapter
-from app.api import health, market, venues
+from app.adapters.fx.coindcx import CoinDcxFx
+from app.api import health, market, paper, venues
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging, get_logger
 from app.db.redis import create_redis
 from app.db.session import create_engine, create_sessionmaker
 from app.ingestion.service import IngestionService
+from app.services.paper import PaperService
 from app.venues.sync import sync_venues
 
 log = get_logger(__name__)
@@ -45,7 +47,25 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.ingestion = svc
         svc.start()
         log.info("ingestion_started", interval_s=settings.scan_interval_seconds)
+
+        if settings.paper_enabled:
+            paper = PaperService(
+                sessionmaker=app.state.sessionmaker,
+                ingestion=svc,
+                fx_client=CoinDcxFx(settings.coindcx_rest_base_url),
+                starting_inr=settings.paper_starting_inr,
+                delta_rate=settings.delta_usd_inr_rate,
+                margin_rate=settings.paper_short_margin_rate,
+                stale_s=settings.stale_quote_seconds,
+                fx_refresh_s=settings.fx_refresh_seconds,
+                settle_check_s=settings.settle_check_seconds,
+            )
+            app.state.paper = paper
+            paper.start()
+            log.info("paper_trading_started", starting_inr=str(settings.paper_starting_inr))
     yield
+    if getattr(app.state, "paper", None) is not None:
+        await app.state.paper.stop()
     if getattr(app.state, "ingestion", None) is not None:
         await app.state.ingestion.stop()
     await app.state.redis.aclose()
@@ -60,6 +80,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title=settings.app_name, version="0.2.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.ingestion = None
+    app.state.paper = None
     # Clients are created here but connect lazily on first use.
     app.state.engine = create_engine(settings.database_url)
     app.state.sessionmaker = create_sessionmaker(app.state.engine)
@@ -68,12 +89,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_methods=["GET"],
+        allow_methods=["GET", "POST"],  # POST only for simulated paper trades
         allow_headers=["*"],
     )
     app.include_router(health.router)
     app.include_router(venues.router)
     app.include_router(market.router)
+    app.include_router(paper.router)
     return app
 
 

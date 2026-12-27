@@ -38,7 +38,7 @@ async def engine():
 
 async def test_database_connects_and_migrations_applied(engine):
     info = await check_database(engine)
-    assert info["migration_revision"] == "0002", "migrations not applied (expected head 0002)"
+    assert info["migration_revision"] == "0003", "migrations not applied (expected head 0003)"
 
 
 async def test_market_snapshots_is_hypertable(engine):

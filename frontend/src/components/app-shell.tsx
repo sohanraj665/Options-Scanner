@@ -10,6 +10,7 @@ const NAV = [
   { href: "/", label: "Dashboard", hint: "Overview & health" },
   { href: "/scanner", label: "Cross Scanner", hint: "Delta vs Indian venue" },
   { href: "/persistence", label: "Persistence", hint: "How long edges last" },
+  { href: "/paper", label: "Paper Trading", hint: "Virtual ₹2 lakh, simulated" },
   { href: "/strategies", label: "Strategy Scanner", hint: "Boxes, flies, synthetics" },
   { href: "/chain", label: "Option Chain", hint: "Greeks & IV smile" },
   { href: "/forwards", label: "Synthetic Forwards", hint: "Basis term structure" },
@@ -67,7 +68,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             feed.
           </p>
           <p className="text-muted-foreground border-t pt-2 text-[11px]">
-            Analytics only · public data · no order execution
+            Analytics only · public data · no order execution · paper trades are simulated
           </p>
         </div>
       </aside>

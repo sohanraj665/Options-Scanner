@@ -69,5 +69,17 @@ class DeltaIndiaAdapter(MarketDataAdapter):
             instrument.source_symbol, body["result"], instrument.contract_size, utc_now()
         )
 
+    async def fetch_settlement_value(self, symbol: str) -> Decimal | None:
+        """Official settlement value of an expired option, USD per 1 unit of underlying.
+
+        /v2/products/{symbol} carries `settlement_price` once the contract has settled; for
+        options it is the payoff itself (calls max(S-K,0), puts max(K-S,0)). None until settled.
+        """
+        body = await self._get(f"/v2/products/{symbol}")
+        p = body.get("result") or {}
+        if p.get("state") not in ("expired", "settled"):
+            return None
+        return parse.to_decimal(p.get("settlement_price"))
+
     async def close(self) -> None:
         await self._http.close()

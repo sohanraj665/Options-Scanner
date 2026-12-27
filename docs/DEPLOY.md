@@ -13,7 +13,7 @@ backend must run 24x7 and needs a database. The free option for the server is
 sign-up verifies a card but does not charge it). Any Ubuntu VPS works the same way.
 
 ```
-Browser ──HTTPS──> Netlify (website) ──/api/*, /health/*──> http://<server-ip>:8000 (backend)
+Browser ──HTTPS──> Netlify (static website) ──/api/*, /health/* (_redirects proxy)──> http://<server-ip>:8000 (backend)
 ```
 
 The browser only talks to the Netlify site, so the site stays HTTPS without a domain or a
@@ -52,14 +52,21 @@ Check from your laptop: `http://<server-ip>:8000/health/ready` should return `"s
 ## 3. Deploy the website on Netlify
 
 1. app.netlify.com → **Add new site → Import an existing project → GitHub** →
-   `Options-Scanner`. The repo's `netlify.toml` already sets base `frontend`, the build
-   command and Node 22.
+   `Options-Scanner`. Leave the build settings empty: the repo's `netlify.toml` sets base
+   `frontend`, a static export into `out/` and Node 22. If you typed values in the UI
+   (base directory, publish directory, build command), clear them; wrong values there are
+   the usual cause of Netlify's "Page not found".
 2. Site configuration → **Environment variables** → add
    `BACKEND_ORIGIN` = `http://<server-ip>:8000` (no trailing slash).
 3. **Deploy**. The site appears at `https://<name>.netlify.app`. Rename it under
    Site configuration → Change site name.
 
-`BACKEND_ORIGIN` is read at build time: after changing it, use **Deploys → Trigger deploy**.
+`BACKEND_ORIGIN` is read at build time to write `_redirects` (the `/api` proxy); the build
+fails with a clear message if it is missing. After changing it, use **Deploys → Trigger
+deploy → Clear cache and deploy site**.
+
+If Netlify asks for a login when you open the site, turn off **Site configuration →
+Access & security → Visitor access** (password / team-only protection).
 
 ## Updating
 

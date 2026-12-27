@@ -33,7 +33,7 @@ Do not start the next phase without explicit approval.
 - Frontend pages: `/` dashboard, `/scanner`, `/persistence`, `/paper`, `/strategies`, `/chain`, `/forwards`, `/guide`, `/methodology`. Plain-language help: every page has a `PageHeader` help panel, column headers use `Th`/`InfoTip` fed by `lib/glossary.ts`, and errors go through `lib/friendly-error.ts`. Brand violet (`--brand`) is for UI chrome only, never for chart series. The venue selector (CoinSwitch / Shark / CoinDCX) is global (`components/venue-context.tsx`).
 - Chart colours follow the data-viz reference palette (dark steps): Delta = `#338ced`, Bybit-backed venue = `#e76624`. Keep that mapping on every chart.
 
-- Deployment: website on Netlify (`netlify.toml`, Next.js rewrites `/api/*` and `/health/*` to `BACKEND_ORIGIN`); backend + db + redis on a server via `docker-compose.prod.yml` (see `docs/DEPLOY.md`). The public API is rate limited per client (`app/core/ratelimit.py`).
+- Deployment: website on Netlify as a static export (`STATIC_EXPORT=1` turns off cacheComponents; `frontend/scripts/write-redirects.mjs` writes `_redirects` proxying `/api/*` and `/health/*` to `BACKEND_ORIGIN`); backend + db + redis on a server via `docker-compose.prod.yml` (see `docs/DEPLOY.md`). The public API is rate limited per client (`app/core/ratelimit.py`).
 
 ## Data sources vs venues (important)
 

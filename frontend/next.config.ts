@@ -5,18 +5,22 @@ import type { NextConfig } from "next";
 // folder) must not be mistaken for the workspace root.
 const projectRoot = path.resolve(__dirname);
 
-// Netlify deployment: the browser calls /api/* and /health/* on the site itself and
-// Next.js proxies them to the backend server, so the site stays HTTPS even though the
-// backend has no domain or certificate. Set BACKEND_ORIGIN (e.g. http://203.0.113.7:8000)
-// in Netlify's environment variables and NEXT_PUBLIC_API_BASE_URL to an empty string.
+// STATIC_EXPORT=1 (Netlify): plain HTML/JS in out/, no Node server. Every page is static
+// and fetches data in the browser. The browser calls /api/* and /health/* on the site
+// itself and Netlify's _redirects proxy them to the backend (scripts/write-redirects.mjs),
+// so the site stays HTTPS even though the backend has no domain or certificate.
+const staticExport = process.env.STATIC_EXPORT === "1";
+// Local `next start` alternative: the same proxy done by Next.js.
 const backendOrigin = process.env.BACKEND_ORIGIN?.replace(/\/+$/, "");
 
 const nextConfig: NextConfig = {
-  // Self-contained server bundle for the Docker image (Netlify uses its own adapter).
-  output: process.env.NETLIFY ? undefined : "standalone",
+  // Docker image: self-contained server bundle. Netlify: static export.
+  output: staticExport ? "export" : "standalone",
   outputFileTracingRoot: projectRoot,
-  cacheComponents: true,
-  partialPrefetching: true,
+  // Not supported with a static export; nothing here uses "use cache", so the export
+  // only loses build-time strictness, not behaviour.
+  cacheComponents: !staticExport,
+  partialPrefetching: !staticExport,
   turbopack: {
     root: projectRoot,
     rules: {
@@ -26,13 +30,16 @@ const nextConfig: NextConfig = {
       },
     },
   },
-  async rewrites() {
-    if (!backendOrigin) return [];
-    return [
-      { source: "/api/:path*", destination: `${backendOrigin}/api/:path*` },
-      { source: "/health/:path*", destination: `${backendOrigin}/health/:path*` },
-    ];
-  },
+  ...(!staticExport && backendOrigin
+    ? {
+        async rewrites() {
+          return [
+            { source: "/api/:path*", destination: `${backendOrigin}/api/:path*` },
+            { source: "/health/:path*", destination: `${backendOrigin}/health/:path*` },
+          ];
+        },
+      }
+    : {}),
 };
 
 export default nextConfig;

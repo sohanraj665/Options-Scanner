@@ -91,7 +91,12 @@ export type CrossRow = {
   trading_fees: number;
   settlement_fees: number;
   net: number;
-  net_pct: number;
+  net_pct: number; // net / premium paid (ignores margin)
+  margin_unit: number;
+  capital_unit: number;
+  roc_pct: number | null; // net / (premium + fees + short margin)
+  days_to_settle: number;
+  annualized_pct: number | null;
   max_qty: number | null;
   net_at_qty: number | null;
   iv_delta: number | null;

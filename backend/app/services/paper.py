@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.analytics import paper as pm
 from app.analytics.cross import Direction
 from app.analytics.fees import get_fee_profile
+from app.analytics.margin import annualized_pct, days_between
 from app.analytics.options import OptionQuote
 from app.core.logging import get_logger
 from app.core.timeutil import utc_now
@@ -48,13 +49,17 @@ FORMULAS = {
     "settlement": "at expiry: payoff = intrinsic value V x qty (long receives, short pays) - settlement fee",
     "trading_fee": "trading fee = qty x min(taker rate x index, premium cap x price) x (1 + GST)",
     "wallet": "the wallet is in USDT; Delta India's USD cash flows are booked 1:1 (ASSUMPTION: 1 USD = 1 USDT)",
-    "margin": "margin blocked for a short leg = margin rate x index x qty (ASSUMPTION), released when it closes",
+    "margin": "short-leg margin per unit = max(max(MaxIM x index - OTM amount, MinIM x index) + max(price, mark), "
+    "MM x index + mark + 0.2% x index) - Bybit's published formula (BTC 10%/5%, ETH 10%/5%, XAUT 15%/10%); "
+    "Delta India publishes none, so the same rule is used there (ASSUMPTION); released when the leg closes",
     "required": "to open: available = cash - blocked margin must cover premium paid + all entry fees + new margin",
     "equity": "equity = cash + value of open legs if closed now (executable price, after fees)",
     "pnl": "trade P&L (USDT) = sum of every leg cash flow (entry + exit or settlement)",
     "expected": "expected USDT = entry cash + estimated settlement at today's forward",
     "return_pct": "return % = trade P&L / capital x 100; capital = premium + fees paid at entry "
     "+ short-leg margin (the USDT the trade tied up)",
+    "annualized": "annualised % = expected return % x 365 / days from opening to the last leg's settlement "
+    "(simple, not compounded)",
 }
 
 
@@ -68,14 +73,12 @@ class PaperService:
         sessionmaker: async_sessionmaker[AsyncSession],
         ingestion,  # IngestionService (snapshot, adapter(), stale_s)
         starting_usdt: Decimal,
-        margin_rate: Decimal,
         stale_s: float,
         settle_check_s: float = 60.0,
     ):
         self.sessionmaker = sessionmaker
         self.ingestion = ingestion
         self.starting_usdt = starting_usdt
-        self.margin_rate = margin_rate
         self.stale_s = stale_s
         self.settle_check_s = settle_check_s
         self._tasks: list[asyncio.Task] = []
@@ -126,7 +129,7 @@ class PaperService:
             DataSource.BYBIT: (venue, ctx.venue.display_name),
         }
         return pm.plan_open(
-            pair, direction, qty, ctx.profile_for, venue_for, self.margin_rate, now, self.stale_s,
+            pair, direction, qty, ctx.profile_for, venue_for, now, self.stale_s,
         )
 
     @staticmethod
@@ -205,6 +208,8 @@ class PaperService:
             expected_gross_unit=plan.evaluation.gross, expected_net_unit=plan.evaluation.net,
             expected_net_usd=plan.expected_net_usd, entry_cash_usdt=plan.entry_cash_usdt,
             margin_usdt=plan.margin_usdt, required_usdt=plan.required_usdt, expected_usdt=plan.expected_usdt,
+            expected_return_pct=plan.expected_return_pct, expected_annualized_pct=plan.expected_annualized_pct,
+            settles_at=plan.settles_at, days_to_settle=float(plan.days_to_settle),
             warnings=plan.warnings,
         ))
 
@@ -408,7 +413,8 @@ class PaperService:
         pnl = equity - acc.starting_usdt
         notes = [
             "Simulated fills at the best bid/ask of the latest scan; real orders can slip or be rejected.",
-            f"Short-leg margin is an assumption: {self.margin_rate * 100:g}% of index notional.",
+            "Short-leg margin uses Bybit's published options formula; Delta India publishes none, so the "
+            "same rule is assumed there. Real apps may ask for more or less.",
             "Bybit-backed venues are shown with Bybit's order book; their own apps may add markups.",
             "Bybit-backed settlement is estimated from stored Bybit index samples (30-minute average).",
             "The wallet is in USDT; Delta India's USD amounts are counted 1:1 (no USD/USDT conversion cost).",
@@ -418,7 +424,7 @@ class PaperService:
             starting_usdt=acc.starting_usdt, cash_usdt=acc.cash_usdt, margin_usdt=margin,
             available_usdt=acc.cash_usdt - margin, open_value_usdt=open_value, equity_usdt=equity, pnl_usdt=pnl,
             pnl_pct=float(pnl / acc.starting_usdt * 100) if acc.starting_usdt else 0.0,
-            margin_rate=self.margin_rate, stats=stats, open_trades=open_out,
+            stats=stats, open_trades=open_out,
             closed_trades=closed_out[:CLOSED_SHOWN], notes=notes, generated_at=now,
         )
 
@@ -451,7 +457,12 @@ class PaperService:
                 None,
             )
         next_settle = min((lg.expiry for lg in legs if lg.status == "open"), default=None)
+        final_settle = max((lg.expiry for lg in legs), default=t.opened_at)
         capital = pm.required_capital([(lg.entry_cash_usd, lg.entry_fee_usd, lg.margin_usdt) for lg in legs])
+        exp_ret = pm.return_pct(t.expected_usdt, capital)
+        days_left = (
+            float(max(days_between(now, final_settle), ZERO)) if t.status == "open" else None
+        )
         return ps.PaperTradeOut(
             id=t.id, opened_at=t.opened_at, closed_at=t.closed_at, status=t.status,  # type: ignore[arg-type]
             close_reason=t.close_reason, venue_code=t.venue_code, venue_name=ctx.venue.display_name,
@@ -460,7 +471,10 @@ class PaperService:
             expected_net_unit=t.expected_net_unit, expected_net_usd=t.expected_net_usd,
             expected_usdt=t.expected_usdt, gap_hours=t.gap_hours, gap_risk_1sigma=t.gap_risk_1sigma,
             pnl_usdt=pnl, capital_usdt=capital,
-            return_pct=pm.return_pct(pnl, capital), expected_return_pct=pm.return_pct(t.expected_usdt, capital),
+            return_pct=pm.return_pct(pnl, capital), expected_return_pct=exp_ret,
+            final_settlement=final_settle, days_left=days_left,
+            held_days=float(days_between(t.opened_at, t.closed_at or now)),
+            expected_annualized_pct=annualized_pct(exp_ret, days_between(t.opened_at, final_settle)),
             can_close=t.status == "open" and blocker is None,
             close_blocker=blocker, next_settlement=next_settle, legs=leg_out,
         )

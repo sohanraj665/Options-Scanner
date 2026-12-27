@@ -74,6 +74,21 @@ async def test_cross_sort_by_return_pct(market_client):
     assert row["net_pct"] == pytest.approx(row["net"] / row["buy_price"] * 100)
 
 
+async def test_cross_return_on_capital_includes_short_margin(market_client):
+    r = await market_client.get("/api/v1/scanner/cross", params={"sort": "roc", "net_only": "false", "limit": 50})
+    assert r.status_code == 200
+    rows = r.json()["rows"]
+    rocs = [x["roc_pct"] for x in rows if x["roc_pct"] is not None]
+    assert rocs and rocs == sorted(rocs, reverse=True)
+    row = rows[0]
+    # capital = premium paid + trading fees + short margin; return on it is far below net / premium
+    assert row["margin_unit"] > 0
+    assert row["capital_unit"] == pytest.approx(row["buy_price"] + row["trading_fees"] + row["margin_unit"])
+    assert row["roc_pct"] == pytest.approx(row["net"] / row["capital_unit"] * 100)
+    assert row["days_to_settle"] > 0
+    assert row["annualized_pct"] == pytest.approx(row["roc_pct"] * 365 / row["days_to_settle"])
+
+
 async def test_cross_sell_delta_direction(market_client):
     r = await market_client.get("/api/v1/scanner/cross", params={"direction": "sell_delta", "min_diff": "0.01"})
     rows = {x["key"]: x for x in r.json()["rows"]}

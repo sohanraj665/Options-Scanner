@@ -25,14 +25,15 @@ import {
 } from "@/components/ui-bits";
 import { useVenue } from "@/components/venue-context";
 import { apiPath, type CrossResponse, type CrossRow, type Direction, type Expiry, type MarketStatus } from "@/lib/api";
-import { contractLabel, dateLabel, dur, iv, num, pairKeyLabel, pct, pnlClass, qty, secondsUntil, shortVenue, signedUsd, usd } from "@/lib/format";
+import { contractLabel, dateLabel, daysLeft, dur, iv, num, pairKeyLabel, pct, pnlClass, qty, secondsUntil, shortVenue, signedUsd, usd } from "@/lib/format";
 import { useLocalStorage } from "@/lib/use-local-storage";
 import { usePoll, useNow } from "@/lib/use-poll";
 import { cn } from "@/lib/utils";
 
 const SORTS = [
   { value: "net", label: "Profit per unit" },
-  { value: "net_pct", label: "Highest return %" },
+  { value: "roc", label: "Highest return on capital" },
+  { value: "net_pct", label: "Highest % on premium only" },
   { value: "profit_qty", label: "Profit at max size" },
   { value: "edge_risk", label: "Safest (edge / risk)" },
   { value: "diff", label: "Gross gap $" },
@@ -370,8 +371,13 @@ function SimpleTable({ rows, selected, onSelect }: TableProps) {
                 </div>
               </td>
               <td className="text-right">
-                <div className={cn("font-semibold", pnlClass(r.net))}>{pct(r.net_pct, 2, true)}</div>
-                <div className="text-muted-foreground text-[11px]">on {usd(r.buy_price)} paid</div>
+                <div className={cn("font-semibold", pnlClass(r.net))}>{pct(r.roc_pct, 2, true)}</div>
+                <div className="text-muted-foreground text-[11px]">
+                  on {usd(r.capital_unit)} capital · {daysLeft(r.days_to_settle)}
+                </div>
+                {r.annualized_pct != null && (
+                  <div className="text-muted-foreground text-[11px]">≈ {pct(r.annualized_pct, 0, true)} / year</div>
+                )}
               </td>
               <td className="text-right">
                 {qty(r.max_qty)} <span className="text-muted-foreground text-[11px]">{r.asset}</span>
@@ -434,7 +440,8 @@ function DetailedTable({ rows, venueName, selected, onSelect }: TableProps) {
           <th className="text-right">Diff %</th>
           <Th className="text-right" term="fees">Fees</Th>
           <Th className="text-right" term="net">Net</Th>
-          <Th className="text-right" term="return_pct">Net % (return)</Th>
+          <Th className="text-right" term="return_pct">Return on capital</Th>
+          <Th className="text-right" term="days_to_settle">Days</Th>
           <Th className="text-right" term="max_qty">Max qty</Th>
           <Th className="text-right" term="net_at_qty">Net @ qty</Th>
           <Th className="text-right" term="live_for">Live for</Th>
@@ -468,7 +475,10 @@ function DetailedTable({ rows, venueName, selected, onSelect }: TableProps) {
               <td className="text-right">{pct(r.diff_pct)}</td>
               <td className="text-muted-foreground text-right">{usd(r.trading_fees + r.settlement_fees)}</td>
               <td className={cn("text-right font-semibold", pnlClass(r.net))}>{signedUsd(r.net)}</td>
-              <td className={cn("text-right", pnlClass(r.net))}>{pct(r.net_pct, 2, true)}</td>
+              <td className={cn("text-right", pnlClass(r.net))} title={`${pct(r.net_pct, 1, true)} on premium only`}>
+                {pct(r.roc_pct, 2, true)}
+              </td>
+              <td className="text-right">{daysLeft(r.days_to_settle)}</td>
               <td className="text-right">{qty(r.max_qty)}</td>
               <td className={cn("text-right", pnlClass(r.net_at_qty))}>{signedUsd(r.net_at_qty)}</td>
               <td className="text-right">

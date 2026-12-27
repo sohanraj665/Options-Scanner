@@ -11,6 +11,13 @@ from decimal import Decimal
 from app.analytics.cross import CrossPair, Direction
 from app.analytics.engine import ScanSnapshot
 from app.analytics.fees import FeeBreakdown, FeeProfile, get_fee_profile
+from app.analytics.margin import (
+    annualized_pct,
+    capital_per_unit,
+    days_between,
+    return_on_capital_pct,
+    short_margin_per_unit,
+)
 from app.analytics.options import OptionQuote
 from app.analytics.persistence import Episode, PersistenceStats, episode_key
 from app.analytics.pricing import Evaluation, LegCost, evaluate
@@ -83,6 +90,13 @@ def cross_row(ctx: VenueContext, pair: CrossPair, direction: Direction, now: dat
     buy, sell = legs[0], legs[1]
     iv_d, iv_v = _iv_mid(pair.delta), _iv_mid(pair.other)
     risk = pair.gap_risk_1sigma
+    sq = sell.quote
+    margin = short_margin_per_unit(
+        sq.underlying, sq.option_type, sq.strike, sq.index or sq.forward or sq.strike, sell.price, sq.mark,
+    )
+    capital = capital_per_unit(buy.price, ev.trading_fees, margin)
+    roc = return_on_capital_pct(ev.net, capital)
+    days = max(days_between(now, max(pair.delta.expiry, pair.other.expiry)), Decimal(0))
     row = s.CrossRow(
         key=pair.key,
         direction=direction,
@@ -108,6 +122,11 @@ def cross_row(ctx: VenueContext, pair: CrossPair, direction: Direction, now: dat
         settlement_fees=ev.settlement_fees,
         net=ev.net,
         net_pct=float(ev.net / buy.price * 100) if buy.price else 0.0,
+        margin_unit=margin,
+        capital_unit=capital,
+        roc_pct=roc,
+        days_to_settle=float(days),
+        annualized_pct=annualized_pct(roc, days),
         max_qty=ev.max_qty,
         net_at_qty=ev.net_at_max_qty,
         iv_delta=iv_d,
@@ -126,6 +145,7 @@ SORTS = {
     "diff": lambda r: float(r.diff),
     "diff_pct": lambda r: r.diff_pct,
     "net_pct": lambda r: r.net_pct,
+    "roc": lambda r: r.roc_pct if r.roc_pct is not None else float("-inf"),
     "edge_risk": lambda r: r.edge_to_risk if r.edge_to_risk is not None else float("-inf"),
     "profit_qty": lambda r: float(r.net_at_qty) if r.net_at_qty is not None else float("-inf"),
     "iv_diff": lambda r: abs(r.iv_diff_pts) if r.iv_diff_pts is not None else float("-inf"),

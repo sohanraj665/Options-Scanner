@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Empty, ErrorBanner, InfoTip, PageHeader, StatCard, Th } from "@/components/ui-bits";
-import { DASH, num, pct, pnlClass, qty, utcDateTime } from "@/lib/format";
+import { DASH, countdown, daysLeft, num, pct, pnlClass, qty, secondsUntil, utcDateTime } from "@/lib/format";
 import {
   postJson,
   SETTLE_METHOD_LABEL,
@@ -17,7 +17,7 @@ import {
   type PaperLeg,
   type PaperTrade,
 } from "@/lib/paper";
-import { usePoll } from "@/lib/use-poll";
+import { useNow, usePoll } from "@/lib/use-poll";
 import { cn } from "@/lib/utils";
 
 const REFRESH_MS = 10_000;
@@ -111,7 +111,7 @@ export default function PaperTradingPage() {
               sub={`${pct(a.pnl_pct, 2, true)} of ${usdt(a.starting_usdt)}`}
             />
             <StatCard label="Cash" value={<Amount text={usdt(a.cash_usdt)} />} sub="after every premium, fee and payoff" />
-            <StatCard label="Margin blocked" value={<Amount text={usdt(a.margin_usdt)} />} sub={`short legs · ${num(a.margin_rate * 100)}% of notional (assumed)`} />
+            <StatCard label="Margin blocked" value={<Amount text={usdt(a.margin_usdt)} />} sub="short legs · Bybit options formula" />
             <StatCard label="Available" value={<Amount text={usdt(a.available_usdt)} />} sub="cash − blocked margin" />
             <StatCard
               label="Closed trades"
@@ -264,6 +264,7 @@ function TradeCard({ t, onClose, busy }: { t: PaperTrade; onClose: () => void; b
           </button>
         </div>
       </div>
+      <HoldPlan t={t} />
       <LegTable legs={t.legs} />
       <div className="text-muted-foreground px-4 py-2 text-[11px]">
         {t.close_blocker ? `Cannot close now: ${t.close_blocker}. ` : ""}
@@ -402,5 +403,45 @@ function Amount({ text }: { text: string }) {
       {unit ? text.slice(0, -5) : text}
       {unit && <span className="text-muted-foreground ml-1 text-xs font-medium">USDT</span>}
     </span>
+  );
+}
+
+/** What holding this trade to expiry should give, and how long until it is all settled. */
+function HoldPlan({ t }: { t: PaperTrade }) {
+  const now = useNow(30_000);
+  const left = secondsUntil(t.final_settlement, now);
+  return (
+    <div className="bg-brand-soft/30 grid grid-cols-2 gap-x-6 gap-y-2 border-b px-4 py-2.5 text-xs sm:grid-cols-4">
+      <div>
+        <div className="field-label">Invested (capital tied up)</div>
+        <div className="font-semibold tabular-nums">{usdt(t.capital_usdt)}</div>
+        <div className="text-muted-foreground text-[11px]">premium + fees + short-leg margin</div>
+      </div>
+      <div>
+        <div className="field-label">Expected at expiry</div>
+        <div className={cn("font-semibold tabular-nums", pnlClass(t.expected_usdt))}>
+          {signedUsdt(t.expected_usdt)} ({pct(t.expected_return_pct, 2, true)})
+        </div>
+        <div className="text-muted-foreground text-[11px]">
+          {t.expected_annualized_pct != null
+            ? `≈ ${pct(t.expected_annualized_pct, 1, true)} a year (simple)`
+            : "if both legs settle at today's forward"}
+        </div>
+      </div>
+      <div>
+        <div className="field-label flex items-center gap-1">
+          Time to expiry <InfoTip term="days_to_settle" />
+        </div>
+        <div className="font-semibold tabular-nums">{left != null ? countdown(left) : daysLeft(t.days_left)}</div>
+        <div className="text-muted-foreground text-[11px]">all legs settled by {utcDateTime(t.final_settlement)}</div>
+      </div>
+      <div>
+        <div className="field-label">Held so far</div>
+        <div className="font-semibold tabular-nums">{daysLeft(t.held_days)}</div>
+        <div className="text-muted-foreground text-[11px]">
+          closing early pays the bid/ask spread again, so &quot;P&amp;L if closed now&quot; is usually below expected
+        </div>
+      </div>
+    </div>
   );
 }

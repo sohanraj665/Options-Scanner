@@ -61,6 +61,10 @@ class PreviewOut(BaseModel):
     required_usdt: OptNum = None
     available_usdt: OptNum = None
     expected_usdt: OptNum = None
+    expected_return_pct: float | None = None  # expected_usdt / required_usdt x 100
+    expected_annualized_pct: float | None = None  # simple, x 365 / days
+    settles_at: datetime | None = None  # later leg's expiry: when all capital is free
+    days_to_settle: float | None = None
     warnings: list[str] = []
 
 
@@ -118,6 +122,10 @@ class PaperTradeOut(BaseModel):
     can_close: bool
     close_blocker: str | None
     next_settlement: datetime | None
+    final_settlement: datetime  # later leg's expiry
+    days_left: float | None  # open trades: days until final_settlement
+    held_days: float  # days from open to close (or to now while open)
+    expected_annualized_pct: float | None  # expected_return_pct annualised over open -> final settlement
     legs: list[PaperLegOut]
 
 
@@ -149,7 +157,6 @@ class PaperAccountOut(BaseModel):
     equity_usdt: Num
     pnl_usdt: Num
     pnl_pct: float
-    margin_rate: Num
     stats: PaperStatsOut
     open_trades: list[PaperTradeOut]
     closed_trades: list[PaperTradeOut]

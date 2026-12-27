@@ -29,6 +29,7 @@ import {
   KIND_LABELS,
   contractLabel,
   dateLabel,
+  daysLeft,
   num,
   pairKeyLabel,
   pct,
@@ -207,7 +208,7 @@ export default function Dashboard() {
                       <span className="w-28 text-right">
                         <span className={cn("block font-semibold tabular-nums", pnlClass(r.net))}>{signedUsd(r.net)}</span>
                         <span className="text-muted-foreground block text-[11px]">
-                          per unit · <span className={pnlClass(r.net)}>{pct(r.net_pct, 1, true)}</span>
+                          per unit · <span className={pnlClass(r.net)}>{pct(r.roc_pct, 2, true)}</span> in {daysLeft(r.days_to_settle)}
                         </span>
                       </span>
                       <ChevronRight className="text-muted-foreground size-4 transition-transform group-hover:translate-x-0.5" aria-hidden />

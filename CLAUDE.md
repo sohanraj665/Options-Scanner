@@ -28,7 +28,7 @@ Do not start the next phase without explicit approval.
   - Each anonymous account is a UUID kept in the browser's localStorage.
   - The wallet and all P&L are in USDT, with no INR conversion. Delta India's USD amounts count 1:1 as USDT (an assumption the UI states). Migration 0004 reset accounts to 5,000 USDT and cleared old INR trades.
   - Settlement: Delta legs use the official `settlement_price` from `/v2/products/{symbol}`; Bybit-backed legs use a 30-minute TWAP of the stored Bybit index.
-  - Short-leg margin (15%) is an assumption.
+  - Short-leg margin follows Bybit's published options IM formula (`app/analytics/margin.py`); for Delta India legs it is an assumption. Return % everywhere (scanner and paper) is on capital = premium + fees + short margin, never on premium alone.
   - Never let a client send prices.
 - Frontend pages: `/` dashboard, `/scanner`, `/persistence`, `/paper`, `/strategies`, `/chain`, `/forwards`, `/guide`, `/methodology`. Plain-language help: every page has a `PageHeader` help panel, column headers use `Th`/`InfoTip` fed by `lib/glossary.ts`, and errors go through `lib/friendly-error.ts`. Brand violet (`--brand`) is for UI chrome only, never for chart series. The venue selector (CoinSwitch / Shark / CoinDCX) is global (`components/venue-context.tsx`).
 - Chart colours follow the data-viz reference palette (dark steps): Delta = `#338ced`, Bybit-backed venue = `#e76624`. Keep that mapping on every chart.

@@ -28,8 +28,16 @@ export const GLOSSARY: Record<string, Term> = {
     short: "Gross gap minus all fees, for 1 unit of the underlying (1 BTC, 1 ETH or 1 XAUT). This is the number that matters.",
   },
   return_pct: {
-    term: "Return %",
-    short: "Net profit ÷ the price paid for the option you buy × 100. Measures the edge against the premium you put in; the short leg's margin is not included.",
+    term: "Return on capital",
+    short: "Net profit ÷ the capital one unit ties up × 100, where capital = premium paid + trading fees + margin blocked for the leg you sell. Cheap options can look like 100%+ on premium alone; the margin is what really ties up your money.",
+  },
+  days_to_settle: {
+    term: "Days to settlement",
+    short: "Time until the later of the two legs settles, i.e. how long your capital stays tied up if you hold to expiry.",
+  },
+  annualized: {
+    term: "Annualised return",
+    short: "Return on capital × 365 ÷ days to settlement. Simple (not compounded) and only a comparison aid: a 1-day trade's annual figure assumes you find the same edge every day.",
   },
   trade_return: {
     term: "Return on capital",
@@ -98,7 +106,7 @@ export const GLOSSARY: Record<string, Term> = {
   },
   margin: {
     term: "Margin",
-    short: "Money blocked while you hold a short (sold) option. In paper trading it is 15% of the notional value — an assumption.",
+    short: "Money blocked while you hold a short (sold) option. We use Bybit's published options formula: about 10% of the index (5% minimum) for BTC/ETH, 15%/10% for XAUT, reduced for out-of-the-money options, plus the option price. Delta India publishes no formula, so the same rule is assumed there.",
   },
 };
 

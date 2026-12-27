@@ -51,7 +51,7 @@ async def svc(monkeypatch):
     monkeypatch.setattr(paper_service, "utc_now", lambda: clock["now"])
     service = PaperService(
         sessionmaker=create_sessionmaker(engine), ingestion=SimpleNamespace(snapshot=_snapshot()),
-        starting_usdt=D("5000"), margin_rate=D("0.15"), stale_s=60,
+        starting_usdt=D("5000"), stale_s=60,
     )
     service.clock = clock  # type: ignore[attr-defined]
     created: list[str] = []
@@ -76,30 +76,30 @@ async def test_open_close_reset_flow(svc):
 
     req = OpenTradeIn(key=KEY, direction="buy_delta", venue="coinswitch", qty=D("0.25"))
     pv = await svc.preview(acc, req)
-    assert pv.ok and pv.required_usdt == D("1900.49355") and pv.available_usdt == D("5000")
+    assert pv.ok and pv.required_usdt == D("879.24355") and pv.available_usdt == D("5000")
     # 5000 / 76.019742 USDT per 0.01 = 65.77 steps
-    assert pv.max_qty == D("0.25") and pv.max_affordable_qty == D("0.65")
+    assert pv.max_qty == D("0.25") and pv.max_affordable_qty == D("1.42")
 
     too_big = await svc.preview(acc, req.model_copy(update={"qty": D("5")}))
     assert not too_big.ok and "only 0.25" in (too_big.error or "")
-    assert (too_big.qty_step, too_big.max_qty, too_big.max_affordable_qty) == (D("0.01"), D("0.25"), D("0.65"))
+    assert (too_big.qty_step, too_big.max_qty, too_big.max_affordable_qty) == (D("0.01"), D("0.25"), D("1.42"))
 
     trade_id = await svc.open_trade(acc, req)
     view = await svc.account_view(acc)
     assert view.cash_usdt == D("5015.75645")  # + entry cash -135.6365 + 151.39295
-    assert view.margin_usdt == D("1762.5")
-    assert view.available_usdt == D("3253.25645")
+    assert view.margin_usdt == D("741.25")
+    assert view.available_usdt == D("4274.50645")
     t = view.open_trades[0]
     assert (t.buy_on, t.sell_on, t.can_close) == ("Delta Exchange India", "CoinSwitch", True)
     # mark-to-market = closing now: +130.8635 (Delta) - 157.35705 (CoinSwitch)
     assert view.open_value_usdt == D("-26.49355")
     assert t.pnl_usdt == D("-10.7371")
     assert t.capital_usdt == pv.required_usdt  # same capital the preview asked for
-    assert t.return_pct == pytest.approx(float(D("-10.7371") / D("1900.49355") * 100))
+    assert t.return_pct == pytest.approx(float(D("-10.7371") / D("879.24355") * 100))
     assert view.equity_usdt == D("4989.26290")
 
-    # blocked margin shrinks what is affordable: 3253.25645 / 76.019742 = 42.79 steps
-    assert (await svc.preview(acc, req)).max_affordable_qty == D("0.42")
+    # blocked margin shrinks what is affordable: 4274.50645 / 35.169742 = 121.54 steps
+    assert (await svc.preview(acc, req)).max_affordable_qty == D("1.21")
 
     await svc.close_trade(acc, trade_id)
     view = await svc.account_view(acc)
@@ -111,7 +111,7 @@ async def test_open_close_reset_flow(svc):
     assert view.cash_usdt == D("4989.26290")
     assert view.stats.closed == 1 and view.stats.losers == 1
     assert view.stats.realized_usdt == D("-10.7371")
-    assert view.stats.capital_closed_usdt == D("1900.49355")
+    assert view.stats.capital_closed_usdt == D("879.24355")
     assert view.stats.return_on_capital_pct == pytest.approx(closed.return_pct)
 
     with pytest.raises(PaperError, match="already closed"):

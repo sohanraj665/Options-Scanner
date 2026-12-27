@@ -16,7 +16,7 @@ Settlement   = qty * min(delivery * index, cap * V) * GST, 0 on Bybit-family dai
 
 Account (USDT):
     cash       += every leg cash flow
-    margin      = blocked for each OPEN short leg: rate * index * qty (ASSUMPTION)
+    margin      = blocked for each OPEN short leg: exchange short-option IM x qty (app.analytics.margin)
     available   = cash - margin
     equity      = cash + liquidation value of open legs (close now at bid/ask, after fees)
 To open, available must cover the premium paid + all entry fees + the new margin. Premium
@@ -29,6 +29,7 @@ from decimal import ROUND_FLOOR, Decimal
 
 from app.analytics.cross import CrossPair, Direction
 from app.analytics.fees import FeeProfile, settlement_fee, trading_fee
+from app.analytics.margin import annualized_pct, days_between, short_margin_per_unit
 from app.analytics.options import OptionQuote
 from app.analytics.pricing import Evaluation, ProfileFor, decimal_lcm, evaluate, floor_to_step
 from app.venues.registry import DataSource
@@ -80,6 +81,10 @@ class OpenPlan:
     margin_usdt: Decimal
     required_usdt: Decimal  # premium paid + fees + margin
     expected_usdt: Decimal  # entry + estimated settlement cash (held to expiry)
+    settles_at: datetime  # the later leg's expiry: when all capital is free again
+    days_to_settle: Decimal
+    expected_return_pct: float | None  # expected_usdt / required_usdt x 100
+    expected_annualized_pct: float | None
     warnings: list[str] = field(default_factory=list)
 
 
@@ -149,8 +154,10 @@ def settle_fill(
     return _fill(gross, fee, v, qty, index)
 
 
-def short_margin_usd(q: OptionQuote, qty: Decimal, rate: Decimal) -> Decimal:
-    return rate * fee_index(q) * qty
+def short_margin_usd(q: OptionQuote, price: Decimal, qty: Decimal) -> Decimal:
+    """Margin blocked for selling qty of q at price (exchange formula, app.analytics.margin)."""
+    idx = q.index or q.forward or q.strike
+    return short_margin_per_unit(q.underlying, q.option_type, q.strike, idx, price, q.mark) * qty
 
 
 def _delivery_rate(q: OptionQuote) -> Decimal | None:
@@ -181,7 +188,6 @@ def plan_open(
     qty: Decimal,
     profile_for: ProfileFor,
     venue_for: dict[DataSource, tuple[str, str]],  # source -> (venue_code, display name)
-    margin_rate: Decimal,
     now: datetime,
     stale_s: float,
 ) -> OpenPlan:
@@ -212,7 +218,7 @@ def plan_open(
         prof = profile_for(q.source)
         side: Side = "long" if leg.side == "buy" else "short"
         entry = entry_fill(q, side, qty, prof)
-        m_usd = short_margin_usd(q, qty, margin_rate) if side == "short" else ZERO
+        m_usd = short_margin_usd(q, entry.price, qty) if side == "short" else ZERO
         fwd = q.forward or q.index or q.strike
         settle_est = settle_fill(side, qty, q.intrinsic_at(fwd), fwd, q.is_daily, prof, _delivery_rate(q))
         plans.append(LegPlan(
@@ -229,11 +235,15 @@ def plan_open(
             f"Legs settle {abs(pair.settle_gap_hours):g} h apart: one leg stays open alone in between "
             "(settlement-gap risk)."
         )
+    expected = entry_cash + sum((p.settle_est.cash_usd for p in plans), ZERO)
+    settles_at = max(p.quote.expiry for p in plans)
+    days = days_between(now, settles_at)
+    exp_ret = return_pct(expected, required)
     return OpenPlan(
         direction=direction, qty=qty, qty_step=step, min_qty=min_qty, max_qty=ev.max_qty, legs=plans,
         evaluation=ev, expected_net_usd=ev.net * qty, entry_cash_usdt=entry_cash, margin_usdt=margin,
-        required_usdt=required,
-        expected_usdt=entry_cash + sum((p.settle_est.cash_usd for p in plans), ZERO),
+        required_usdt=required, expected_usdt=expected, settles_at=settles_at, days_to_settle=days,
+        expected_return_pct=exp_ret, expected_annualized_pct=annualized_pct(exp_ret, days),
         warnings=warnings,
     )
 

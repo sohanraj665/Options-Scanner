@@ -18,7 +18,6 @@ D = Decimal
 DELTA, BYBIT = DataSource.DELTA_INDIA, DataSource.BYBIT
 CTX = VenueContext("coinswitch")
 VENUE_FOR = {DELTA: ("delta_india", "Delta Exchange India"), BYBIT: ("coinswitch", "CoinSwitch")}
-MARGIN = D("0.15")
 
 
 def _pair():
@@ -30,7 +29,7 @@ def _pair():
 
 
 def _plan(qty="0.25", now=NOW):
-    return pm.plan_open(_pair(), "buy_delta", D(qty), CTX.profile_for, VENUE_FOR, MARGIN, now, 60)
+    return pm.plan_open(_pair(), "buy_delta", D(qty), CTX.profile_for, VENUE_FOR, now, 60)
 
 
 # ------------------------------------------------------------------ opening
@@ -45,12 +44,18 @@ def test_plan_open_entry_cash_margin_and_required():
     # CoinSwitch short: +615 x 0.25 - fee(9.4282 x 0.25, GST included)
     assert short_leg.entry.fee_usd == D("2.35705")
     assert short_leg.entry.cash_usd == D("151.39295")
-    # margin 15% x 47000 x 0.25
-    assert short_leg.margin_usd == D("1762.5") and long_leg.margin_usd == 0
+    # Bybit short-put IM: OTM = 47000 - 38000 = 9000;
+    # max(10% x 47000 - 9000, 5% x 47000) + max(615, mark=615) = 2350 + 615 = 2965 per unit (x 0.25)
+    assert short_leg.margin_usd == D("741.25") and long_leg.margin_usd == 0
     assert p.entry_cash_usdt == D("15.75645")
-    assert p.margin_usdt == D("1762.5")
-    # paid 135.6365 + fee netted from the received premium 2.35705 + margin 1762.5
-    assert p.required_usdt == D("1900.49355")
+    assert p.margin_usdt == D("741.25")
+    # paid 135.6365 + fee netted from the received premium 2.35705 + margin 741.25
+    assert p.required_usdt == D("879.24355")
+    # held to expiry (OTM at the forward): expected = entry cash; 33.25 days to the later (Delta) expiry
+    assert p.expected_usdt == D("15.75645")
+    assert p.settles_at == datetime(2027, 1, 29, 12, tzinfo=UTC) and p.days_to_settle == D("33.25")
+    assert p.expected_return_pct == pytest.approx(float(D("15.75645") / D("879.24355") * 100))
+    assert p.expected_annualized_pct == pytest.approx(p.expected_return_pct * 365 / 33.25)
     assert p.expected_net_usd == p.evaluation.net * D("0.25")
     assert p.qty_step == D("0.01") and p.max_qty == D("0.25")
     assert any("settle" in w for w in p.warnings)
@@ -79,14 +84,14 @@ def test_plan_open_rejects_stale_quotes():
 
 def test_affordability():
     p = _plan()
-    pm.check_affordable(p, D("1900.49355"))
-    with pytest.raises(pm.PaperError, match="needs 1,900.49 USDT"):
-        pm.check_affordable(p, D("1900.49"))
+    pm.check_affordable(p, D("879.24355"))
+    with pytest.raises(pm.PaperError, match="needs 879.24 USDT"):
+        pm.check_affordable(p, D("879.24"))
     step = _plan("0.01")
-    # required per 0.01 = 1900.49355 / 25 = 76.019742 USDT; 5000 / 76.019742 = 65.77 steps
-    assert step.required_usdt == D("76.019742")
-    assert pm.max_affordable_qty(step, D("5000")) == D("0.65")
-    assert pm.max_affordable_qty(step, D("76")) == 0
+    # required per 0.01 = 879.24355 / 25 = 35.169742 USDT; 5000 / 35.169742 = 142.17 steps
+    assert step.required_usdt == D("35.169742")
+    assert pm.max_affordable_qty(step, D("5000")) == D("1.42")
+    assert pm.max_affordable_qty(step, D("35")) == 0
 
 
 # ------------------------------------------------------------------ closing & settlement

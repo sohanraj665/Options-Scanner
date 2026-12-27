@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { ErrorBanner, FlagBadges } from "@/components/ui-bits";
 import type { VenueCode } from "@/components/venue-context";
 import { apiPath, type Book, type CrossDetail, type Direction, type HistoryResponse, type Leg, type QuoteDetail } from "@/lib/api";
-import { DASH, iv, num, pnlClass, qty, signedUsd, usd, utcDateTime } from "@/lib/format";
+import { DASH, daysLeft, iv, num, pct, pnlClass, qty, signedUsd, usd, utcDateTime } from "@/lib/format";
 import { usePoll } from "@/lib/use-poll";
 import { cn } from "@/lib/utils";
 
@@ -219,10 +219,25 @@ function Steps({ d }: { d: CrossDetail }) {
         <Step n={2 + d.legs.length} title="Net edge">
           <Eq>
             {signedUsd(r.diff)} − trading {usd(tradingTotal, 4)} − settlement {usd(settleTotal, 4)} ={" "}
-            <b className={pnlClass(r.net)}>{signedUsd(r.net, 4)}</b> ({num(r.net_pct, 3)}%)
+            <b className={pnlClass(r.net)}>{signedUsd(r.net, 4)}</b>
           </Eq>
         </Step>
-        <Step n={3 + d.legs.length} title="Executable size">
+        <Step n={3 + d.legs.length} title="Capital needed and return (per unit)">
+          <Eq>
+            premium paid {usd(r.buy_price)} + trading fees {usd(r.trading_fees, 4)} + short-leg margin{" "}
+            {usd(r.margin_unit)} = <b>{usd(r.capital_unit)}</b> capital
+          </Eq>
+          <Eq>
+            return = {signedUsd(r.net, 4)} ÷ {usd(r.capital_unit)} ={" "}
+            <b className={pnlClass(r.net)}>{pct(r.roc_pct, 2, true)}</b> in {daysLeft(r.days_to_settle)}
+            {r.annualized_pct != null && <> (≈ {pct(r.annualized_pct, 0, true)} a year, simple)</>}
+          </Eq>
+          <p className="text-muted-foreground mt-1 text-[11px]">
+            On the premium alone it would read {pct(r.net_pct, 1, true)}, but selling the other leg blocks margin
+            (Bybit&apos;s published formula; assumed for Delta India), so that figure overstates the return.
+          </p>
+        </Step>
+        <Step n={4 + d.legs.length} title="Executable size">
           <Eq>
             min({buy?.venue_name} ask size {qty(buy?.qty_available)}, {sell?.venue_name} bid size {qty(sell?.qty_available)}),
             rounded down to the common lot step (LCM of {qty(d.delta_quote.lot_step)} and {qty(d.venue_quote.lot_step)}) ={" "}
@@ -232,7 +247,7 @@ function Steps({ d }: { d: CrossDetail }) {
             net @ size = {signedUsd(r.net, 4)} × {qty(r.max_qty)} = <b className={pnlClass(r.net_at_qty)}>{signedUsd(r.net_at_qty)}</b>
           </Eq>
         </Step>
-        <Step n={4 + d.legs.length} title="Settlement-gap risk">
+        <Step n={5 + d.legs.length} title="Settlement-gap risk">
           {r.gap_hours ? (
             <>
               <Eq>

@@ -56,7 +56,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 sessionmaker=app.state.sessionmaker,
                 ingestion=svc,
                 starting_usdt=settings.paper_starting_usdt,
-                margin_rate=settings.paper_short_margin_rate,
                 stale_s=settings.stale_quote_seconds,
                 settle_check_s=settings.settle_check_seconds,
             )

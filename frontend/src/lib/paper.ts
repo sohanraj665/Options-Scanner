@@ -50,6 +50,10 @@ export type Preview = {
   required_usdt: number | null;
   available_usdt: number | null;
   expected_usdt: number | null;
+  expected_return_pct: number | null;
+  expected_annualized_pct: number | null;
+  settles_at: string | null;
+  days_to_settle: number | null;
   warnings: string[];
 };
 
@@ -106,6 +110,10 @@ export type PaperTrade = {
   can_close: boolean;
   close_blocker: string | null;
   next_settlement: string | null;
+  final_settlement: string;
+  days_left: number | null;
+  held_days: number;
+  expected_annualized_pct: number | null;
   legs: PaperLeg[];
 };
 
@@ -137,7 +145,6 @@ export type PaperAccount = {
   equity_usdt: number;
   pnl_usdt: number;
   pnl_pct: number;
-  margin_rate: number;
   stats: PaperStats;
   open_trades: PaperTrade[];
   closed_trades: PaperTrade[];

@@ -77,6 +77,23 @@ export function dur(s: number | null | undefined): string {
   return `${h}h${m ? ` ${m}m` : ""}`;
 }
 
+/** Time left as days: "32.9 days", "1.0 day", "20 h" (under a day). */
+export function daysLeft(d: number | null | undefined): string {
+  if (d === null || d === undefined || Number.isNaN(d)) return DASH;
+  if (d < 1) return `${Math.max(0, Math.round(d * 24))} h`;
+  return `${d.toFixed(1)} ${d < 1.05 ? "day" : "days"}`;
+}
+
+/** Countdown "32d 5h 10m" / "5h 10m" / "10m"; DASH when unknown. */
+export function countdown(s: number | null | undefined): string {
+  if (s === null || s === undefined || Number.isNaN(s)) return DASH;
+  const t = Math.max(0, Math.floor(s / 60));
+  const d = Math.floor(t / 1440);
+  const h = Math.floor((t % 1440) / 60);
+  const m = t % 60;
+  return d ? `${d}d ${h}h ${m}m` : h ? `${h}h ${m}m` : `${m}m`;
+}
+
 /** Whole seconds from `now` until `iso` (>= 0), or null before the clock is known. */
 export function secondsUntil(iso: string | null | undefined, now: number): number | null {
   if (!iso || !now) return null;

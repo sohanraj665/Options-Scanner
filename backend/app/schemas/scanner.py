@@ -75,7 +75,12 @@ class CrossRow(BaseModel):
     trading_fees: Num
     settlement_fees: Num
     net: Num
-    net_pct: float
+    net_pct: float  # net / premium paid on the long leg x 100 (ignores margin)
+    margin_unit: Num  # short-leg margin per unit (exchange formula)
+    capital_unit: Num  # premium paid + trading fees + short margin, per unit
+    roc_pct: float | None  # return on capital: net / capital_unit x 100
+    days_to_settle: float  # until the later leg settles
+    annualized_pct: float | None  # roc_pct x 365 / days (simple)
     max_qty: OptNum
     net_at_qty: OptNum
     iv_delta: float | None

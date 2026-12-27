@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import type { VenueCode } from "@/components/venue-context";
 import type { Direction } from "@/lib/api";
-import { num, pct, pnlClass, qty as fmtQty } from "@/lib/format";
+import { daysLeft, num, pct, pnlClass, qty as fmtQty, utcDateTime } from "@/lib/format";
 import { postJson, signedUsdt, usdt, usePaperAccountId, type Preview } from "@/lib/paper";
 import { friendlyError } from "@/lib/friendly-error";
 import { cn } from "@/lib/utils";
@@ -181,14 +181,23 @@ export function PaperTradePanel({
             <Mini label="Margin blocked" value={usdt(p.margin_usdt)} />
             <Mini
               label="Expected if held to expiry"
-              value={
-                p.expected_usdt != null && p.required_usdt
-                  ? `${signedUsdt(p.expected_usdt)} (${pct((p.expected_usdt / p.required_usdt) * 100, 2, true)})`
-                  : signedUsdt(p.expected_usdt)
-              }
+              value={`${signedUsdt(p.expected_usdt)} (${pct(p.expected_return_pct, 2, true)})`}
               cls={pnlClass(p.expected_usdt)}
             />
           </div>
+          {p.required_usdt != null && p.expected_usdt != null && (
+            <p className="border-brand/25 bg-brand-soft/40 mt-2 rounded-md border px-3 py-2 text-xs leading-relaxed">
+              Put in <b>{usdt(p.required_usdt)}</b> now → expected{" "}
+              <b className={pnlClass(p.expected_usdt)}>{signedUsdt(p.expected_usdt)}</b> (
+              <b className={pnlClass(p.expected_usdt)}>{pct(p.expected_return_pct, 2, true)}</b>) when both legs have
+              settled, in <b>{daysLeft(p.days_to_settle)}</b>
+              {p.settles_at && <> ({utcDateTime(p.settles_at)})</>}
+              {p.expected_annualized_pct != null && (
+                <> · ≈ {pct(p.expected_annualized_pct, 1, true)} a year (simple, not compounded)</>
+              )}
+              . The margin comes back when the short leg settles.
+            </p>
+          )}
           {p.warnings.length > 0 && (
             <ul className="text-warn mt-2 list-disc space-y-0.5 pl-5 text-[11px]">
               {p.warnings.map((w) => (
@@ -197,8 +206,9 @@ export function PaperTradePanel({
             </ul>
           )}
           <p className="text-muted-foreground mt-2 text-[11px]">
-            Filled at the best bid/ask of the latest scan. Delta&apos;s USD counts 1:1 as USDT. &quot;Expected&quot;
-            assumes settlement at today&apos;s forward.
+            Filled at the best bid/ask of the latest scan. Delta&apos;s USD counts 1:1 as USDT. Short-leg margin
+            follows Bybit&apos;s published options formula (assumed for Delta India). &quot;Expected&quot; assumes
+            settlement at today&apos;s forward.
           </p>
         </>
       )}

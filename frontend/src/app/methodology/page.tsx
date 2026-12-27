@@ -71,7 +71,8 @@ const FORMULAS: { title: string; lines: string[]; why?: string }[] = [
     lines: [
       "fill: long leg at best ask, short leg at best bid of the latest scan; qty ≤ top-of-book size, multiple of the common lot step",
       "wallet in USDT: Bybit-backed legs settle in USDT; Delta India's USD amounts count 1:1 (assumption: 1 USD = 1 USDT)",
-      "margin blocked per short leg = 15% × index × qty (assumption, PAPER_SHORT_MARGIN_RATE)",
+      "margin per short leg (Bybit's published formula) = max(max(MaxIM × index − OTM amount, MinIM × index) + max(price, mark), MM × index + mark + 0.2% × index) × qty; BTC/ETH 10%/5%, XAUT 15%/10%; Delta India publishes none, so the same rule is assumed",
+      "return on capital = net ÷ (premium paid + fees + short margin); annualised = return × 365 ÷ days to the last settlement (simple)",
       "close now: long sells at bid, short buys at ask, trading fee + GST again",
       "expiry: each leg settles at its own time; Delta = official settlement price, Bybit = est. 30-min index average",
       "trade P&L (USDT) = sum of every leg cash flow; return % = P&L ÷ capital tied up (premium + fees + margin)",

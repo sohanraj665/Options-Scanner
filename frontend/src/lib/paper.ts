@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { API_BASE_URL, ApiError, getJson } from "@/lib/api";
+import { ApiError, apiFetch, getJson } from "@/lib/api";
 import type { Direction } from "@/lib/api";
 import type { VenueCode } from "@/components/venue-context";
 
@@ -176,11 +176,10 @@ export type PaperAccount = {
 export type OpenTradeBody = { key: string; direction: Direction; venue: VenueCode; qty: string };
 
 export async function postJson<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  const res = await apiFetch(path, {
     method: "POST",
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
-    cache: "no-store",
   });
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;
@@ -198,7 +197,18 @@ export async function postJson<T>(path: string, body?: unknown): Promise<T> {
 
 const STORAGE_KEY = "paper_account_id";
 
-async function ensureAccount(): Promise<string> {
+// One lookup/creation at a time per page: the paper page and the trade panel can mount
+// together, and without this a first visit could create two accounts.
+let pendingAccount: Promise<string> | null = null;
+
+function ensureAccount(): Promise<string> {
+  pendingAccount ??= resolveAccount().finally(() => {
+    pendingAccount = null;
+  });
+  return pendingAccount;
+}
+
+async function resolveAccount(): Promise<string> {
   const saved = window.localStorage.getItem(STORAGE_KEY);
   if (saved) {
     try {

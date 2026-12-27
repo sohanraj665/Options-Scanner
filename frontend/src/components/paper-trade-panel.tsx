@@ -8,6 +8,7 @@ import type { VenueCode } from "@/components/venue-context";
 import type { Direction } from "@/lib/api";
 import { num, pct, pnlClass, qty as fmtQty, signedUsd, usd } from "@/lib/format";
 import { inr, postJson, signedInr, usePaperAccountId, type Preview } from "@/lib/paper";
+import { friendlyError } from "@/lib/friendly-error";
 import { cn } from "@/lib/utils";
 
 const REFRESH_MS = 10_000;
@@ -94,10 +95,10 @@ export function PaperTradePanel({
       </div>
 
       {account.error && (
-        <p role="alert" className="text-loss text-xs">
-          Paper account unavailable: {account.error}{" "}
+        <p role="alert" className="text-loss text-xs" title={account.error}>
+          Paper account unavailable: {friendlyError(account.error).title}. {friendlyError(account.error).hint}{" "}
           <button type="button" className="underline" onClick={account.retry}>
-            retry
+            Try again
           </button>
         </p>
       )}

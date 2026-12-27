@@ -62,10 +62,26 @@ def test_refused_by_one_rule_records_nothing_in_others():
 
 def test_default_rules_cap_paper_account_creation():
     lim = SlidingWindowLimiter(default_rules(), FakeClock())
-    for _ in range(10):
+    for _ in range(20):
         assert lim.check("POST", "/api/v1/paper/accounts", "a") is None
     refused = lim.check("POST", "/api/v1/paper/accounts", "a")
     assert refused is not None and refused[0].name == "paper_new_account"
+
+
+def test_account_rule_does_not_count_other_paper_posts():
+    lim = SlidingWindowLimiter(default_rules(), FakeClock())
+    for _ in range(25):  # previews and trades under /accounts/<id>/... are not account creations
+        assert lim.check("POST", "/api/v1/paper/accounts/abc/preview", "a") is None
+    assert lim.check("POST", "/api/v1/paper/accounts", "a") is None
+
+
+def test_client_ip_prefers_proxy_client_headers():
+    xff = {"x-forwarded-for": "10.9.9.9"}
+    cf = {**xff, "cf-connecting-ip": "198.51.100.4"}
+    nf = {**xff, "x-nf-client-connection-ip": "198.51.100.5"}
+    assert client_ip(cf, "10.0.0.1", trust_proxy=True) == "198.51.100.4"
+    assert client_ip(nf, "10.0.0.1", trust_proxy=True) == "198.51.100.5"
+    assert client_ip(cf, "10.0.0.1", trust_proxy=False) == "10.0.0.1"
 
 
 def test_client_ip_uses_forwarded_header_only_when_trusted():

@@ -135,9 +135,11 @@ All containers restart by themselves after a crash or a server reboot.
 
 ## Public-site safeguards
 
-- Request limits per visitor (`app/core/ratelimit.py`): 600 reads/min, 60 POSTs/min,
-  10 new paper accounts/hour, and 500 new paper accounts/hour across all visitors.
-  The visitor is identified by the first `X-Forwarded-For` hop (`TRUST_PROXY_HEADERS=true`),
+- Request limits per visitor (`app/core/ratelimit.py`): 1200 reads/min, 120 POSTs/min,
+  20 new paper accounts/hour, and 1000 new paper accounts/hour across all visitors. The
+  pages wait and retry by themselves when they get a 429.
+  The visitor is identified by the proxy's client-IP header (`CF-Connecting-IP`,
+  `X-Nf-Client-Connection-Ip`, ...) or else the first `X-Forwarded-For` hop (`TRUST_PROXY_HEADERS=true`),
   so a client that calls the server directly can spoof it. The site-wide cap still
   bounds the damage.
 - The database and Redis are not reachable from outside the server.

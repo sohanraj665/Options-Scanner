@@ -386,8 +386,23 @@ export class ApiError extends Error {
   }
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * fetch that waits and retries (up to twice) when the API answers 429. The server refuses
+ * a rate-limited request before doing anything, so retrying a POST is safe.
+ */
+export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(`${API_BASE_URL}${path}`, { cache: "no-store", ...init });
+    if (res.status !== 429 || attempt >= 2) return res;
+    const wait = Number(res.headers.get("Retry-After"));
+    await sleep(Math.min(Math.max(Number.isFinite(wait) ? wait : 2, 1), 8) * 1000);
+  }
+}
+
 export async function getJson<T>(path: string, okStatuses: number[] = [200]): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, { cache: "no-store" });
+  const res = await apiFetch(path);
   if (!okStatuses.includes(res.status)) {
     let detail = `HTTP ${res.status}`;
     try {

@@ -61,8 +61,8 @@ Check from your laptop: `http://<server-ip>:8000/health/ready` should return `"s
 3. **Deploy**. The site appears at `https://<name>.netlify.app`. Rename it under
    Site configuration → Change site name.
 
-`BACKEND_ORIGIN` is read at build time to write `_redirects` (the `/api` proxy); the build
-fails with a clear message if it is missing. After changing it, use **Deploys → Trigger
+`BACKEND_ORIGIN` is read at build time to write `_redirects` (the `/api` proxy). Without it
+the site still deploys, and the pages say "Live data is not connected yet" until you set it. After changing it, use **Deploys → Trigger
 deploy → Clear cache and deploy site**.
 
 If Netlify asks for a login when you open the site, turn off **Site configuration →

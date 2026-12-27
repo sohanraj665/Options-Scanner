@@ -5,6 +5,16 @@ export type FriendlyError = { title: string; hint: string; raw: string };
 
 const RULES: { test: RegExp; title: string; hint: string }[] = [
   {
+    test: /backend server not connected/i,
+    title: "Live data is not connected yet",
+    hint: "This website is deployed, but its data server is not linked yet. The site owner needs to set BACKEND_ORIGIN on Netlify.",
+  },
+  {
+    test: /too many requests/i,
+    title: "You're going a bit fast",
+    hint: "Too many requests from your connection in a short time. Wait a few seconds; the page retries on its own.",
+  },
+  {
     test: /failed to fetch|networkerror|load failed|ECONNREFUSED/i,
     title: "Can't reach the backend",
     hint: "The data server is not responding. If you run it locally, check `docker compose ps` — the page retries automatically.",

@@ -1,0 +1,198 @@
+"use client";
+
+import { Badge } from "@/components/ui/badge";
+import { ErrorBanner, PageHeader } from "@/components/ui-bits";
+import { VenueList } from "@/components/venue-list";
+import type { FeeProfile } from "@/lib/api";
+import { FLAG_INFO, rate } from "@/lib/format";
+import { usePoll } from "@/lib/use-poll";
+
+const FORMULAS: { title: string; lines: string[]; why?: string }[] = [
+  {
+    title: "Executable prices",
+    lines: ["buy price = best ask", "sell price = best bid", "all prices per 1 unit of underlying (1 BTC / 1 ETH / 1 XAUT), USD or USDT"],
+    why: "Mid or mark prices cannot be traded. Every edge on this platform uses prices you could actually hit.",
+  },
+  {
+    title: "Cross-venue edge (Cross Scanner)",
+    lines: [
+      "Diff $ = sell-venue bid − buy-venue ask",
+      "Diff % = Diff $ / buy price × 100",
+      "Both directions are checked: buy Delta → sell venue, and buy venue → sell Delta",
+    ],
+  },
+  {
+    title: "Trading fee (per leg, per unit)",
+    lines: [
+      "notional fee = taker rate × spot index",
+      "cap fee = premium cap × option price",
+      "fee = min(notional fee, cap fee)",
+      "total = fee × (1 + 18% GST)   — unless the venue's quoted rate already includes GST",
+    ],
+    why: "Options fees are charged on the underlying's notional, but capped at a share of the premium so cheap options are not over-charged.",
+  },
+  {
+    title: "Settlement (delivery) fee — estimate",
+    lines: [
+      "intrinsic at expiry ≈ max(F − K, 0) for calls, max(K − F, 0) for puts, using today's forward F",
+      "fee = min(delivery rate × index, delivery cap × intrinsic) × (1 + GST)",
+      "OTM at today's forward → intrinsic 0 → fee 0",
+      "Bybit-family venues charge no delivery fee on daily expiries",
+    ],
+    why: "The true fee depends on where the price settles; today's forward is the unbiased estimate.",
+  },
+  {
+    title: "Net edge",
+    lines: ["Net = Diff $ − trading fees (both legs) − estimated settlement fees (both legs)", "Net % = Net / buy price × 100"],
+  },
+  {
+    title: "Executable size",
+    lines: [
+      "max qty = min(ask size on buy venue, bid size on sell venue)",
+      "rounded down to the LCM of both lot steps (e.g. Delta BTC 0.001, Bybit BTC 0.01 → 0.01)",
+      "Net @ qty = Net × max qty",
+      "Delta sizes arrive in contracts and are converted: contracts × contract value (BTC 0.001, ETH 0.01, XAUT 0.001)",
+    ],
+  },
+  {
+    title: "Settlement-gap risk",
+    lines: [
+      "Bybit settles 08:00 UTC; Delta 12:00 UTC (XAUT 16:00 UTC) → same-date contracts are NOT identical",
+      "after the first leg settles, the other leg is open for the gap",
+      "gap risk (1σ) = |delta of the open leg| × spot × IV × √(gap hours / 8760)",
+      "edge / risk = Net / gap risk — below ~1 a normal move in the gap can erase the edge",
+    ],
+    why: "This is the main reason a cross-venue 'arbitrage' is not risk-free here.",
+  },
+  {
+    title: "Implied volatility & greeks (Black-76, r = 0)",
+    lines: [
+      "IV solved from bid, ask and mid with Brent's method on each expiry's forward",
+      "forward: Bybit underlyingPrice; Delta = put-call parity F = K + C_mid − P_mid (median of the 3 most ATM strikes), spot index as fallback",
+      "greeks from mid IV (exchange mark IV as fallback)",
+      "vega per 1 vol point; theta per calendar day",
+      "IV and greeks are float model outputs; all money stays Decimal on the server",
+    ],
+  },
+  {
+    title: "Strategy bounds (Strategy Scanner)",
+    lines: [
+      "Vertical monotonicity: C(K1) ≥ C(K2) and P(K1) ≤ P(K2) for K1 < K2",
+      "Vertical bound: C(K1) − C(K2) ≤ K2 − K1 (puts alike)",
+      "Butterfly convexity: C(K2) ≤ w·C(K1) + (1−w)·C(K3), w = (K3−K2)/(K3−K1)",
+      "Box: (C1 − C2) + (P2 − P1) pays K2 − K1 at expiry; implied yield = (width / cost − 1) / years",
+      "Calendar (soft): near time value (bid − intrinsic at near F) should not exceed far time value (ask − intrinsic at far F)",
+      "Cross-venue synthetic: F = K + C − P bought on one venue and sold on the other",
+    ],
+  },
+  {
+    title: "Synthetic forward & basis",
+    lines: [
+      "buy F = K + C.ask − P.bid ; sell F = K + C.bid − P.ask (best strike chosen for each)",
+      "basis = synthetic mid / spot index − 1 ; annualized = basis × 365 / days",
+    ],
+  },
+];
+
+export default function MethodologyPage() {
+  const fees = usePoll<FeeProfile[]>("/api/v1/fees", 0);
+
+  return (
+    <div className="max-w-6xl space-y-6">
+      <PageHeader title="Fees & Methodology" subtitle="Every number on this platform, and where it comes from" />
+
+      <section>
+        <h2 className="mb-2 text-base font-semibold">Fee profiles</h2>
+        <ErrorBanner error={fees.error} />
+        <div className="bg-card overflow-auto rounded-lg border">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Venue</th>
+                <th>Status</th>
+                <th className="text-right">Taker</th>
+                <th className="text-right">Maker</th>
+                <th className="text-right">Premium cap</th>
+                <th className="text-right">Delivery rate</th>
+                <th className="text-right">Delivery cap</th>
+                <th>Daily exempt</th>
+                <th>GST</th>
+                <th>Source / notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(fees.data ?? []).map((f) => (
+                <tr key={f.venue_code}>
+                  <td className="font-medium">{f.label}</td>
+                  <td>
+                    <Badge variant={f.verified ? "success" : "warning"}>{f.verified ? "✓ verified" : "! assumed"}</Badge>
+                  </td>
+                  <td className="text-right">{rate(f.taker_rate)}</td>
+                  <td className="text-right">{rate(f.maker_rate)}</td>
+                  <td className="text-right">{rate(f.premium_cap)}</td>
+                  <td className="text-right">{rate(f.delivery_rate)}</td>
+                  <td className="text-right">{rate(f.delivery_cap)}</td>
+                  <td>{f.daily_delivery_exempt ? "yes" : "no"}</td>
+                  <td>{f.gst_included ? "included in rate" : `+${rate(f.gst_rate)}`}</td>
+                  <td className="text-muted-foreground max-w-md whitespace-normal">
+                    {f.source}
+                    {f.notes && <div className="mt-0.5">{f.notes}</div>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="text-muted-foreground mt-1 text-[11px]">
+          “Assumed” values come from public pages or app defaults that could not be confirmed. Treat their net edges as estimates. INR conversion
+          and deposit/withdrawal costs are not included.
+        </p>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-base font-semibold">Formulas</h2>
+        <div className="grid gap-3 md:grid-cols-2">
+          {FORMULAS.map((f) => (
+            <div key={f.title} className="bg-card rounded-lg border p-3">
+              <h3 className="mb-1.5 text-sm font-semibold">{f.title}</h3>
+              <ul className="space-y-1 font-mono text-xs">
+                {f.lines.map((l) => (
+                  <li key={l}>{l}</li>
+                ))}
+              </ul>
+              {f.why && <p className="text-muted-foreground mt-2 text-xs">{f.why}</p>}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-base font-semibold">Row flags</h2>
+        <div className="bg-card rounded-lg border">
+          <table className="data-table">
+            <tbody>
+              {Object.entries(FLAG_INFO).map(([k, f]) => (
+                <tr key={k}>
+                  <td className="w-32">
+                    <Badge variant={f.tone === "destructive" ? "destructive" : f.tone === "warning" ? "warning" : "secondary"}>{f.label}</Badge>
+                  </td>
+                  <td className="text-muted-foreground whitespace-normal">{f.help}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-base font-semibold">Data sources & venues</h2>
+        <p className="text-muted-foreground mb-3 text-sm">
+          Market data comes from two public sources only: Bybit (REST via api.bytick.com) and Delta Exchange India. CoinSwitch, Shark Exchange
+          and CoinDCX are shown with Bybit’s order book because the evidence points to Bybit as their options liquidity source. The
+          confidence label says how strong that evidence is. These are not first-party quotes from those apps.
+        </p>
+        <VenueList />
+      </section>
+    </div>
+  );
+}

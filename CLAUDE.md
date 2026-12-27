@@ -1,0 +1,73 @@
+# CLAUDE.md
+
+Guidance for Claude Code working in this repository.
+
+## Product
+
+This is an analytics-only crypto options arbitrage platform for BTC, ETH and XAUT. **Never add order execution, private endpoints or API-key handling.** Public market data only.
+
+## Phase discipline
+
+The project moves in user-approved phases:
+1. Exchange feasibility research is done; see `docs/exchange-feasibility/`.
+2. The foundation is in place.
+3. Market data + analytics platform (requested by the user, modelled on their reference "Options Cross Scanner"): REST ingestion for both sources, cross scanner, strategy scanner, option chain/IV smile, synthetic forwards, fees & methodology. Built and running.
+
+Do not start the next phase without explicit approval.
+
+## Platform map
+
+- Ingestion: `app/ingestion/service.py` polls REST every `SCAN_INTERVAL_SECONDS` (10 s), refreshes instruments every 600 s, runs `app.analytics.engine.run_scan` in a worker thread, persists snapshots to the hypertable every 60 s. `INGESTION_ENABLED=false` turns it off (tests do this).
+- Analytics (pure): `options.py` (quote + model; Delta forward from put-call parity), `black76.py`, `fees.py`, `pricing.py` (legs, fees, LCM lot sizing), `cross.py`, `strategies.py`, `risk.py` (settlement-gap risk).
+- `app/services/views.py` turns a snapshot plus the selected Indian venue into API view models; `app/api/market.py` only orchestrates.
+- Persistence: `app/analytics/persistence.py` (pure episode tracker + Kaplan-Meier) is fed each scan by the ingestion service through `app/services/persistence.py`. "Live" uses the scanner's own numbers (`views.cross_row`) per venue. Ended episodes go to `opportunity_episodes`. Source failures and shutdowns close episodes as censored, never as "ended". The backend container must run uvicorn via `exec` so SIGTERM reaches it.
+- Frontend pages: `/` dashboard, `/scanner`, `/persistence`, `/strategies`, `/chain`, `/forwards`, `/methodology`. The venue selector (CoinSwitch / Shark / CoinDCX) is global (`components/venue-context.tsx`).
+- Chart colours follow the data-viz reference palette (dark steps): Delta = `#338ced`, Bybit-backed venue = `#e76624`. Keep that mapping on every chart.
+
+## Data sources vs venues (important)
+
+- Data is collected **only** from `bybit` and `delta_india`. See `DataSource` in `backend/app/venues/registry.py`.
+- The UI shows Indian venue names: CoinSwitch, Shark Exchange and CoinDCX map to Bybit data; Delta Exchange India maps to its own data.
+- CoinSwitch is the primary display venue for Bybit (highest evidence confidence).
+- Always expose `data_source` and `source_confidence` alongside a proxied venue. Never present Bybit prices as first-party quotes of another app.
+- Venue fees + 18% GST are modelled in `app/analytics/fees.py`; profiles marked `verified=False` contain assumptions and the UI says so. INR conversion is not modelled.
+- Instruments belong to the data source, not the venue (`instruments.data_source`).
+
+## Architecture rules
+
+- Modular monolith. Each adapter under `backend/app/adapters/<source>/` is independent: adapters never import each other or `app.analytics`.
+- `app/ingestion` (fetch, persist, publish) is separate from `app/analytics` (pure calculations, no I/O).
+- API routes in `app/api` only orchestrate. Calculations live in `app/analytics`; probes live in `app/db`.
+- Strongly typed Pydantic schemas at every boundary (`app/schemas`, `app/adapters/base.py`).
+- Use `Decimal` for prices, sizes and fees; `NUMERIC(28,12)` in the DB. Parse exchange strings with `app.analytics.money.to_decimal`. No floats for money. Exchange-published IV/greeks are stored as Decimal; our own Black-76 IV, greeks and gap risk are float model outputs and never feed back into money.
+- Every edge uses executable prices (buy at ask, sell at bid), never mid or mark.
+- Use timezone-aware UTC (`app.core.timeutil`); `TIMESTAMPTZ` in the DB.
+- Use structured logging via `app.core.logging.get_logger`, with key-value events and no f-string messages.
+- Config comes from env via `app.core.config.Settings`. Secrets are never in code; `.env` is git-ignored.
+
+## Exchange facts to remember
+
+- `api.bybit.com` is blocked on the user's network. Use `https://api.bytick.com` (REST); `wss://stream.bybit.com/v5/public/option` works.
+- Bybit options settle 08:00 UTC in USDT; Delta India settles 12:00 UTC (XAUT 16:00) in USD. Contract sizes differ, so same-date contracts are not fungible.
+- Bybit options have no strike field; parse it from the symbol, e.g. `BTC-29JAN27-48000-C-USDT`.
+- Delta ticker sizes are in contracts: multiply by `contract_value` (BTC 0.001, ETH 0.01, XAUT 0.001). Bybit sizes are already in underlying units.
+- Delta tickers carry no expiry (join to `/v2/products` → `settlement_time`) and no per-expiry forward (use put-call parity). Delta sends junk IVs like 0.01 on deep ITM strikes; drop IV < 0.02.
+- Same-date cross-venue pairs settle hours apart, so they carry settlement-gap risk: always show it. Positive-gross boxes are mostly the funding rate, so show their implied yield. Compare calendars on time value, not raw price.
+
+## Commands
+
+```bash
+docker compose up -d db redis          # services
+cd backend && uv sync && uv run alembic upgrade head
+uv run uvicorn app.main:app --reload
+uv run pytest                          # unit
+RUN_INTEGRATION=1 uv run pytest        # integration (db + redis + migrations)
+uv run ruff check .
+uv run alembic revision --autogenerate -m "..."   # new migration; review before committing
+cd frontend && npm run dev | npm run lint | npm run typecheck | npm run build
+```
+
+## Testing expectations
+
+- Every analytics function gets unit tests with exact `Decimal` expectations.
+- Unit tests must not need network, DB or Redis. Anything that does is marked `integration`.

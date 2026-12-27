@@ -53,46 +53,79 @@ backend/
   app/
     core/        config (env-based settings), structured logging, UTC helpers
     db/          async engine/session, Redis client, health probes, declarative base
-    models/      SQLAlchemy models: venues, instruments, market_snapshots (hypertable)
+    models/      SQLAlchemy models: venues, instruments, market_snapshots (hypertable), opportunity_episodes
     schemas/     Pydantic API schemas
     api/         FastAPI routes (health, venues, market/scanner/chain/fees/history). Routes only orchestrate.
     venues/      venue registry (data source -> displayed venue) and DB sync
     adapters/    public REST adapters: base contract, bybit/, delta_india/ (parse.py = pure parsers)
     ingestion/   polling service, snapshot persistence (separate from analytics)
-    analytics/   pure calculations: options (quotes + Black-76 model), fees, pricing, cross, strategies, risk, engine
-    services/    snapshot -> API view models for the selected Indian venue
+    analytics/   pure calculations: options (quotes + Black-76 model), fees, pricing, cross, strategies, risk,
+                 persistence (episode tracker + Kaplan-Meier), engine
+    services/    snapshot -> API view models for the selected Indian venue; persistence episodes load/save
   alembic/       migrations
   tests/         unit + integration tests
-frontend/        Next.js platform: dashboard, cross scanner, strategies, chain, forwards, methodology
+frontend/        Next.js platform: dashboard, cross scanner, persistence, strategies, chain, forwards, methodology
 docs/            Phase 1 exchange feasibility research
 docker-compose.yml, .env.example, .github/workflows/ci.yml
 ```
 
 ## Setup
 
-Prerequisites: Docker Desktop, Python 3.12+ with [uv](https://docs.astral.sh/uv/), Node.js 22+.
+### Prerequisites
 
-### 1. Configure
+| To do this | You need |
+|---|---|
+| Run the platform (Docker, option A) | [Git](https://git-scm.com/) and [Docker Desktop](https://www.docker.com/products/docker-desktop/), running |
+| Develop or run the apps locally (option B), run tests | also Python 3.12+ with [uv](https://docs.astral.sh/uv/) and Node.js 22+ |
+
+No exchange account or API key is needed. The platform reads public market data only.
+
+### 1. Clone
 
 ```bash
-cp .env.example .env      # then set POSTGRES_PASSWORD and update DATABASE_URL to match
+git clone https://github.com/sohanraj665/Options-Scanner.git
+cd Options-Scanner
 ```
 
-### 2. Run everything in Docker
+### 2. Create `.env`
+
+```bash
+cp .env.example .env                 # bash / Git Bash
+Copy-Item .env.example .env          # PowerShell
+```
+
+Open `.env` and set your own `POSTGRES_PASSWORD`. Use the same password in the host-side `DATABASE_URL`:
+
+```dotenv
+POSTGRES_PASSWORD=my-local-password
+DATABASE_URL=postgresql+asyncpg://arb:my-local-password@127.0.0.1:5432/arb
+```
+
+`.env` is git-ignored. Never commit it. Under Docker, the backend builds its own database URL from `POSTGRES_*`, so the host-side `DATABASE_URL` matters only for option B and for tests.
+
+### 3A. Run everything in Docker (recommended)
 
 ```bash
 docker compose up -d --build
+docker compose ps                    # wait until db, redis and backend show "healthy"
 ```
+
+The first build takes a few minutes. The backend runs `alembic upgrade head` on every start, so the database schema is created automatically.
 
 | Service | URL |
 |---|---|
-| Frontend | http://localhost:3000 |
+| Platform (frontend) | http://localhost:3000 |
 | Backend API docs | http://localhost:8000/docs |
 | Liveness / readiness | http://localhost:8000/health/live · http://localhost:8000/health/ready |
 
-The backend container runs `alembic upgrade head` before starting.
+**Check that it works:**
+- `/health/ready` reports the database and Redis as ok.
+- Within about 20 s the dashboard shows both feeds (Bybit, Delta India) as healthy, and the Cross Scanner fills with rows.
+- The Persistence page needs a few minutes of scans before its numbers mean anything. It improves as history builds up.
 
-### 3. Or run the apps locally (DB and Redis in Docker)
+### 3B. Or run the apps locally (DB and Redis in Docker)
+
+Use this for development (hot reload).
 
 ```bash
 docker compose up -d db redis
@@ -101,11 +134,44 @@ cd backend
 uv sync
 uv run alembic upgrade head
 uv run uvicorn app.main:app --reload          # http://localhost:8000
+```
 
-cd ../frontend
+In a second terminal:
+
+```bash
+cd frontend
 npm install
 npm run dev                                    # http://localhost:3000
 ```
+
+### Everyday commands
+
+```bash
+docker compose ps                    # status
+docker compose logs -f backend       # follow backend logs
+docker compose stop                  # stop; data is kept
+docker compose up -d                 # start again
+docker compose down -v               # remove containers AND all stored data (snapshots, episodes)
+```
+
+To update to the latest code:
+
+```bash
+git pull
+docker compose up -d --build         # migrations run automatically
+```
+
+Stop the backend with `docker compose stop`, not by killing it. A clean stop lets it record open persistence episodes as "shutdown" (censored) rather than losing them.
+
+### Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `POSTGRES_PASSWORD: set in .env` error | `.env` is missing or a `POSTGRES_*` value is empty. Do step 2 |
+| `port is already allocated` | Another app uses that port. See [Port conflicts](#port-conflicts) |
+| Bybit feed down, Delta works | `api.bybit.com` is blocked on some Indian ISPs. Keep `BYBIT_REST_BASE_URL=https://api.bytick.com` (the default). See [Network note](#network-note-india) |
+| Frontend loads but shows no data | Check http://localhost:8000/health/ready and `docker compose logs backend`. If you changed `NEXT_PUBLIC_API_BASE_URL`, rebuild the frontend with `docker compose up -d --build frontend`, because the value is baked in at build time |
+| Changed `POSTGRES_PASSWORD` after the first run | The database keeps its original password. Either change it back, or reset the database with `docker compose down -v` (this deletes stored data) |
 
 ### Tests
 
@@ -123,7 +189,7 @@ On PowerShell use `$env:RUN_INTEGRATION=1; uv run pytest`.
 
 ## Port conflicts
 
-All ports are bound to `127.0.0.1` only. If 5432 or 6379 is already used by another project, set `POSTGRES_PORT` / `REDIS_PORT` in `.env` and update the host-side `DATABASE_URL` / `REDIS_URL` to match. The current local `.env` uses `55440` and `56390`. Use `127.0.0.1` rather than `localhost` in those URLs: on Windows, `localhost` tries IPv6 first and adds about 2 s per connection.
+All ports are bound to `127.0.0.1` only. If 5432 or 6379 is already used by another project, set `POSTGRES_PORT` / `REDIS_PORT` in `.env` and update the host-side `DATABASE_URL` / `REDIS_URL` to match, for example `55440` and `56390`. The same applies to `BACKEND_PORT` (8000) and `FRONTEND_PORT` (3000). If you change `BACKEND_PORT`, also set `NEXT_PUBLIC_API_BASE_URL` and add the frontend origin to `CORS_ORIGINS` if the frontend port changes. Use `127.0.0.1` rather than `localhost` in those URLs: on Windows, `localhost` tries IPv6 first and adds about 2 s per connection.
 
 ## Network note (India)
 

@@ -102,6 +102,33 @@ export function utcDateTime(iso: string | null | undefined): string {
   return `${d.slice(0, 10)} ${d.slice(11, 16)} UTC`;
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2027-03-26" -> "26 Mar 2027" (no timezone shift: the date is already UTC). */
+export function dateLabel(d: string | null | undefined): string {
+  if (!d) return DASH;
+  const [y, m, day] = d.slice(0, 10).split("-");
+  return `${Number(day)} ${MONTHS[Number(m) - 1] ?? m} ${y}`;
+}
+
+/** "BTC 50,000 Call" */
+export function contractLabel(asset: string, strike: number, optionType: string): string {
+  return `${asset} ${num(strike)} ${optionType === "C" ? "Call" : "Put"}`;
+}
+
+/** Pair key "BTC|2027-01-29|28000|P" -> "BTC 28,000 Put · 29 Jan 2027". */
+export function pairKeyLabel(key: string | null | undefined): string | null {
+  if (!key) return null;
+  const [asset, date, strike, type] = key.split("|");
+  if (!asset || !date || !strike || !type) return key.replaceAll("|", " · ");
+  return `${contractLabel(asset, Number(strike), type)} · ${dateLabel(date)}`;
+}
+
+/** "Delta Exchange India" -> "Delta" for tight spaces. */
+export function shortVenue(name: string): string {
+  return name.replace("Delta Exchange India", "Delta");
+}
+
 export const KIND_LABELS: Record<string, string> = {
   vertical_monotonic: "Vertical (monotonicity)",
   vertical_bound: "Vertical (width bound)",

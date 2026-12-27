@@ -1,12 +1,13 @@
 "use client";
 
+import { ChevronRight, Layers } from "lucide-react";
 import { Fragment, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
-import { Empty, ErrorBanner, Field, PageHeader, Select, StatCard, Toggle } from "@/components/ui-bits";
+import { Empty, ErrorBanner, Field, InfoTip, PageHeader, Select, SkeletonRows, StatCard, Th, Toggle } from "@/components/ui-bits";
 import { useVenue } from "@/components/venue-context";
 import { apiPath, type StrategyDetail, type StrategyResponse, type StrategyRow } from "@/lib/api";
-import { KIND_LABELS, num, pct, pnlClass, qty, signedUsd, usd, utcDateTime } from "@/lib/format";
+import { KIND_LABELS, dateLabel, num, pct, pnlClass, qty, shortVenue, signedUsd, usd, utcDateTime } from "@/lib/format";
 import { usePoll } from "@/lib/use-poll";
 import { cn } from "@/lib/utils";
 
@@ -49,10 +50,21 @@ export default function StrategiesPage() {
   return (
     <div>
       <PageHeader
+        icon={Layers}
         title="Strategy Scanner"
-        subtitle="No-arbitrage violations on executable prices (buy at ask, sell at bid), same-venue and cross-venue, with fees per leg"
+        subtitle="Finds combinations of options whose prices break a rule that must always hold — on one venue or across both — using executable prices and fees for every leg."
+        help={{
+          id: "strategies",
+          steps: [
+            <>Each row is a <b>combination of 2–4 options</b> (a spread, butterfly, box or synthetic forward) that is mispriced.</>,
+            <><b>Legs</b> shows what to buy (green) and sell (red): strike, call/put and the executable price.</>,
+            <><b>Net</b> is the gross mispricing minus all fees, per 1 unit. A <b>soft</b> badge means it relies on an assumption.</>,
+            <>Box rows show an <b>annual yield</b>: their “profit” is usually an interest rate, so compare it with your funding cost.</>,
+          ],
+          tip: <>Click a row for the leg-by-leg fee breakdown and formulas. Hover the (i) next to a strategy count to learn what it means.</>,
+        }}
       />
-      <div className="bg-card mb-3 flex flex-wrap items-end gap-3 rounded-lg border p-3">
+      <div className="surface mb-4 flex flex-wrap items-end gap-3 p-3">
         <Field label="Strategy" htmlFor="s-kind">
           <Select
             id="s-kind"
@@ -85,35 +97,60 @@ export default function StrategiesPage() {
         <Toggle label="Net > 0 only" checked={netOnly} onChange={setNetOnly} />
       </div>
 
-      <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-8">
-        <StatCard label="Candidates" value={rows.length} sub={`${profitable} profitable after fees`} />
+      <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <StatCard label="Candidates" tone="brand" value={rows.length} sub={`${profitable} profitable after fees`} />
+        <StatCard label="Profitable after fees" value={profitable} valueClass={profitable ? "text-profit" : undefined} sub="net > 0 per unit" />
+        <StatCard
+          label="Best net"
+          value={signedUsd(rows.length ? Math.max(...rows.map((r) => r.net)) : null)}
+          valueClass={pnlClass(rows.length ? Math.max(...rows.map((r) => r.net)) : null)}
+          sub="per unit, after fees"
+        />
+        <StatCard label="Soft (assumption-based)" value={rows.filter((r) => r.soft).length} sub="calendars, cross-venue legs" />
+      </div>
+      <div className="mb-4 flex flex-wrap gap-2">
         {Object.entries(KIND_LABELS).map(([k, label]) => (
-          <StatCard key={k} label={label} value={counts[k] ?? 0} />
+          <button
+            key={k}
+            type="button"
+            onClick={() => setKind(kind === k ? "ALL" : k)}
+            aria-pressed={kind === k}
+            className={cn(
+              "inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs transition-colors",
+              kind === k ? "border-brand/50 bg-brand-soft text-foreground" : "bg-card text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {label}
+            <span className="bg-secondary rounded-full px-1.5 tabular-nums">{counts[k] ?? 0}</span>
+            <InfoTip text={KIND_HELP[k]} />
+          </button>
         ))}
       </div>
 
       <ErrorBanner error={res.error} />
       {kind !== "ALL" && KIND_HELP[kind] && (
-        <p className="bg-card text-muted-foreground mb-3 rounded-md border px-3 py-2 text-xs">{KIND_HELP[kind]}</p>
+        <p className="border-brand/25 bg-brand-soft/40 text-muted-foreground mb-4 rounded-xl border px-4 py-2.5 text-sm">
+          <b className="text-foreground">{KIND_LABELS[kind]}:</b> {KIND_HELP[kind]}
+        </p>
       )}
 
-      <div className={cn("bg-card overflow-auto rounded-lg border", res.stale && "opacity-60")} style={{ maxHeight: "70vh" }}>
+      <div className={cn("surface overflow-auto", res.stale && "opacity-60")} style={{ maxHeight: "70vh" }}>
         <table className="data-table">
           <thead>
             <tr>
-              <th>Strategy</th>
-              <th>Asset</th>
-              <th>Expiry</th>
+              <Th term="strategy_bound">Strategy</Th>
+              <th>Asset · expiry</th>
               <th>Venue(s)</th>
-              <th>Legs</th>
+              <th>Legs (buy / sell @ price)</th>
               <th className="text-right">Gross</th>
-              <th className="text-right">Fees</th>
-              <th className="text-right">Net</th>
-              <th className="text-right">Max qty</th>
-              <th className="text-right">Net @ qty</th>
-              <th className="text-right" title="Box: implied annual lending (+) / borrowing (−) rate">Yield p.a.</th>
+              <Th className="text-right" term="fees">Fees</Th>
+              <Th className="text-right" term="net">Net</Th>
+              <Th className="text-right" term="max_qty">Max qty</Th>
+              <Th className="text-right" term="net_at_qty">Net @ qty</Th>
+              <Th className="text-right" text="Boxes only: the implied annual lending (+) or borrowing (−) rate. Compare it with your funding cost.">Yield p.a.</Th>
               <th className="text-right">Days</th>
-              <th className="text-right">Gap risk 1σ</th>
+              <Th className="text-right" term="gap_risk">Gap risk 1σ</Th>
+              <th aria-label="Expand" />
             </tr>
           </thead>
           <tbody>
@@ -121,7 +158,7 @@ export default function StrategiesPage() {
               <Fragment key={r.key}>
                 <tr
                   tabIndex={0}
-                  className="cursor-pointer"
+                  className={cn("group cursor-pointer", open === r.key && "bg-brand-soft/40")}
                   aria-expanded={open === r.key}
                   onClick={() => setOpen(open === r.key ? null : r.key)}
                   onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setOpen(open === r.key ? null : r.key))}
@@ -134,10 +171,11 @@ export default function StrategiesPage() {
                       </Badge>
                     )}
                   </td>
-                  <td>{r.asset}</td>
-                  <td>{r.expiry_date}</td>
-                  <td>{r.venues.join(" + ")}</td>
-                  <td className="max-w-80 truncate" title={r.description}>
+                  <td>
+                    {r.asset} <span className="text-muted-foreground">· {dateLabel(r.expiry_date)}</span>
+                  </td>
+                  <td>{r.venues.map(shortVenue).join(" + ")}</td>
+                  <td title={r.description}>
                     <LegsBrief r={r} />
                   </td>
                   <td className={cn("text-right", pnlClass(r.gross))}>{signedUsd(r.gross)}</td>
@@ -148,10 +186,16 @@ export default function StrategiesPage() {
                   <td className="text-right">{r.annual_yield_pct != null ? pct(r.annual_yield_pct, 2, true) : "—"}</td>
                   <td className="text-right">{num(r.days_to_expiry, 1)}</td>
                   <td className="text-muted-foreground text-right">{r.gap_risk_1sigma ? usd(r.gap_risk_1sigma, 0) : "—"}</td>
+                  <td className="w-8 text-right">
+                    <ChevronRight
+                      className={cn("text-muted-foreground inline size-4 transition-transform", open === r.key && "rotate-90")}
+                      aria-hidden
+                    />
+                  </td>
                 </tr>
                 {open === r.key && (
                   <tr>
-                    <td colSpan={13} className="bg-background p-0 whitespace-normal">
+                    <td colSpan={13} className="bg-background/60 p-0 whitespace-normal">
                       <StrategyDetailView strategyKey={r.key} venueCode={venue.code} />
                     </td>
                   </tr>
@@ -160,8 +204,8 @@ export default function StrategiesPage() {
             ))}
           </tbody>
         </table>
-        {res.loading && <Empty>Loading…</Empty>}
-        {!res.loading && rows.length === 0 && <Empty>No violations with these filters right now — markets are consistent.</Empty>}
+        {res.loading && <SkeletonRows rows={8} />}
+        {!res.loading && rows.length === 0 && <Empty icon={Layers}>No mispriced combinations with these filters right now — prices are consistent.</Empty>}
       </div>
     </div>
   );
@@ -169,13 +213,22 @@ export default function StrategiesPage() {
 
 function LegsBrief({ r }: { r: StrategyRow }) {
   return (
-    <span className="font-mono text-[11px]">
+    <span className="grid w-max grid-cols-2 gap-1">
       {r.legs.map((l, i) => (
-        <span key={i} className="mr-2">
-          <span className={l.side === "buy" ? "text-profit" : "text-loss"}>{l.side === "buy" ? "B" : "S"}</span>
-          {l.ratio !== 1 && `${num(l.ratio, 3)}×`}
-          {l.option_type}
-          {num(l.strike)}@{num(l.price)}
+        <span
+          key={i}
+          className={cn(
+            "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px]",
+            l.side === "buy" ? "border-profit/25 bg-profit/10" : "border-loss/25 bg-loss/10",
+          )}
+          title={`${l.side === "buy" ? "Buy" : "Sell"} ${l.ratio !== 1 ? `${num(l.ratio, 3)} × ` : ""}${num(l.strike)} ${l.option_type === "C" ? "call" : "put"} on ${l.venue_name} at ${num(l.price)}`}
+        >
+          <span className={cn("font-semibold", l.side === "buy" ? "text-profit" : "text-loss")}>{l.side === "buy" ? "Buy" : "Sell"}</span>
+          {l.ratio !== 1 && <span>{num(l.ratio, 3)}×</span>}
+          <span>
+            {num(l.strike)} {l.option_type === "C" ? "Call" : "Put"}
+          </span>
+          <span className="text-muted-foreground">@ {num(l.price)}</span>
         </span>
       ))}
     </span>

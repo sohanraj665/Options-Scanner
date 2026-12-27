@@ -1,5 +1,6 @@
 "use client";
 
+import { RotateCcw, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -65,6 +66,17 @@ export default function PaperTradingPage() {
   return (
     <>
       <PageHeader
+        icon={Wallet}
+        help={{
+          id: "paper",
+          steps: [
+            <>Open the <Link className="link" href="/scanner">Cross Scanner</Link>, click an opportunity and use <b>Paper trade this pair</b> in the drawer.</>,
+            <>The trade fills at the <b>live executable prices</b> (buy at ask, sell at bid), with venue fees + GST, converted to INR at each venue&apos;s own rate.</>,
+            <>Open trades are marked to market every few seconds. You can <b>close</b> them early or let them <b>settle</b> automatically at expiry.</>,
+            <>Your account lives in this browser only. <b>Reset</b> any time to start again with ₹2,00,000.</>,
+          ],
+          tip: <>Compare the P&amp;L at entry with the P&amp;L after settlement: the difference is the settlement-gap risk in action.</>,
+        }}
         title="Paper Trading"
         subtitle={
           <>
@@ -78,8 +90,9 @@ export default function PaperTradingPage() {
           type="button"
           onClick={reset}
           disabled={!a || busy === "reset"}
-          className="bg-secondary h-8 rounded-md border px-3 text-sm hover:bg-white/10 disabled:opacity-40"
+          className="btn btn-secondary"
         >
+          <RotateCcw className="size-4" aria-hidden />
           Reset to {inr(a?.starting_inr ?? 200000)}
         </button>
       </PageHeader>
@@ -113,7 +126,7 @@ export default function PaperTradingPage() {
             <h2 className="mb-2 text-sm font-semibold">INR conversion by venue</h2>
             <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
               {a.fx.rates.map((r) => (
-                <div key={r.venue_code} className="bg-card rounded-lg border px-3 py-2.5">
+                <div key={r.venue_code} className="surface  px-3 py-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-medium">{r.venue_name}</span>
                     <Badge variant={r.kind === "proxy" ? "warning" : "secondary"}>{r.kind}</Badge>
@@ -195,7 +208,7 @@ function Verdict({ a }: { a: PaperAccount }) {
   const s = a.stats;
   if (!s.closed) {
     return (
-      <div className="bg-card text-muted-foreground rounded-lg border px-4 py-3 text-sm">
+      <div className="surface text-muted-foreground px-4 py-3 text-sm">
         Close or settle a few trades to see whether the scanner&apos;s edges turn into real profit after fees, slippage
         between scans, the settlement gap and INR conversion.
       </div>
@@ -203,7 +216,7 @@ function Verdict({ a }: { a: PaperAccount }) {
   }
   const captured = s.expected_usd_closed !== 0 ? (s.realized_usd / s.expected_usd_closed) * 100 : null;
   return (
-    <div className="bg-card grid gap-3 rounded-lg border px-4 py-3 text-sm md:grid-cols-4">
+    <div className="surface grid gap-3 px-4 py-3 text-sm md:grid-cols-4">
       <div>
         <div className="field-label">Scanner promised (closed)</div>
         <div className={cn("font-semibold tabular-nums", pnlClass(s.expected_usd_closed))}>{signedUsd(s.expected_usd_closed)}</div>
@@ -227,7 +240,7 @@ function Verdict({ a }: { a: PaperAccount }) {
 
 function TradeCard({ t, onClose, busy }: { t: PaperTrade; onClose: () => void; busy: boolean }) {
   return (
-    <div className="bg-card rounded-lg border">
+    <div className="surface ">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2.5">
         <div>
           <div className="font-medium">
@@ -253,7 +266,7 @@ function TradeCard({ t, onClose, busy }: { t: PaperTrade; onClose: () => void; b
             onClick={onClose}
             disabled={!t.can_close || busy}
             title={t.close_blocker ?? "Close both open legs at the current bid/ask"}
-            className="bg-secondary h-8 rounded-md border px-3 text-sm hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
+            className="btn btn-secondary"
           >
             {busy ? "Closing…" : "Close now"}
           </button>
@@ -335,7 +348,7 @@ function LegTable({ legs }: { legs: PaperLeg[] }) {
 function ClosedTable({ trades }: { trades: PaperTrade[] }) {
   const [open, setOpen] = useState<number | null>(null);
   return (
-    <div className="bg-card overflow-x-auto rounded-lg border">
+    <div className="surface overflow-x-auto">
       <table className="data-table">
         <thead>
           <tr>

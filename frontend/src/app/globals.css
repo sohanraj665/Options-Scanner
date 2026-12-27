@@ -3,24 +3,32 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Trading workspace: dark by design. Chart roles use the validated default data-viz
-   palette (dark steps): series-delta = slot 1 blue, series-venue = slot 2 orange. */
+/* Trading workspace: dark by design.
+   - Chart roles use the validated default data-viz palette (dark steps):
+     series-delta = slot 1 blue, series-venue = slot 2 orange. Never reuse them for UI chrome.
+   - The brand accent (violet) is for navigation, primary actions and focus only, so it never
+     collides with the series colours or with profit/loss/warning status colours. */
 :root {
   color-scheme: dark;
-  --radius: 0.5rem;
-  --background: #0b0b0b;
-  --foreground: #efefef;
-  --card: #151515;
-  --card-foreground: #efefef;
-  --primary: #e5e5e5;
-  --primary-foreground: #151515;
-  --secondary: #262626;
-  --secondary-foreground: #efefef;
-  --muted: #1f1f1f;
-  --muted-foreground: #9c9c9c;
+  --radius: 0.625rem;
+  --background: #090b10;
+  --foreground: #eceef2;
+  --card: #10131a;
+  --card-foreground: #eceef2;
+  --elevated: #161a23;
+  --primary: #e8eaee;
+  --primary-foreground: #10131a;
+  --secondary: #1c212c;
+  --secondary-foreground: #eceef2;
+  --muted: #151922;
+  --muted-foreground: #98a0ae;
   --destructive: #dc3c3d;
-  --border: rgba(255, 255, 255, 0.1);
-  --accent: #1f1f1f;
+  --border: rgba(255, 255, 255, 0.08);
+  --accent: #1c212c;
+
+  --brand: #8b7cf6;
+  --brand-strong: #7564f0;
+  --brand-soft: rgba(139, 124, 246, 0.14);
 
   --profit: #53c556;
   --loss: #eb6263;
@@ -28,8 +36,8 @@
 
   --series-delta: #338ced;
   --series-venue: #e76624;
-  --chart-grid: #303030;
-  --chart-axis: #474747;
+  --chart-grid: #2a2f3a;
+  --chart-axis: #454b57;
 }
 
 @theme inline {
@@ -37,6 +45,7 @@
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
+  --color-elevated: var(--elevated);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
@@ -46,6 +55,9 @@
   --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-accent: var(--accent);
+  --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-soft: var(--brand-soft);
   --color-profit: var(--profit);
   --color-loss: var(--loss);
   --color-warn: var(--warn);
@@ -53,7 +65,7 @@
   --color-series-venue: var(--series-venue);
   --radius-md: calc(var(--radius) - 2px);
   --radius-xl: calc(var(--radius) + 4px);
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
 }
 
@@ -61,28 +73,77 @@
   * {
     @apply border-border;
   }
+  html {
+    scroll-behavior: smooth;
+  }
   body {
     @apply bg-background text-foreground font-sans;
+    background-image:
+      radial-gradient(1200px 500px at 85% -10%, rgba(139, 124, 246, 0.07), transparent 60%),
+      radial-gradient(900px 400px at -10% 110%, rgba(51, 140, 237, 0.05), transparent 60%);
+    background-attachment: fixed;
+  }
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--brand-soft);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
 
 @layer components {
+  .surface {
+    @apply bg-card rounded-xl border shadow-[0_1px_0_rgba(255,255,255,0.03)_inset,0_8px_24px_-12px_rgba(0,0,0,0.6)];
+  }
   .data-table {
     @apply w-full border-collapse text-xs tabular-nums;
   }
   .data-table th {
-    @apply bg-card text-muted-foreground sticky top-0 z-10 border-b px-2 py-2 text-left font-medium whitespace-nowrap;
+    @apply bg-card text-muted-foreground sticky top-0 z-10 border-b px-2.5 py-2.5 text-left text-[11px] font-medium whitespace-nowrap;
   }
   .data-table td {
-    @apply border-b border-white/5 px-2 py-1.5 whitespace-nowrap;
+    @apply border-b border-white/[0.05] px-2.5 py-2 whitespace-nowrap;
   }
   .data-table tbody tr {
-    @apply hover:bg-white/[0.03];
+    @apply transition-colors hover:bg-white/[0.03];
   }
   .field-label {
     @apply text-muted-foreground text-[11px] font-medium tracking-wide uppercase;
   }
   .control {
-    @apply bg-muted h-8 rounded-md border px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-white/30;
+    @apply bg-muted hover:border-white/15 h-9 rounded-lg border px-2.5 text-sm transition-colors outline-none focus-visible:border-brand focus-visible:ring-brand/30 focus-visible:ring-2;
+  }
+  .btn {
+    @apply inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-40 [&>svg]:size-4;
+  }
+  .btn-secondary {
+    @apply bg-secondary hover:bg-white/10;
+  }
+  .btn-primary {
+    @apply bg-brand-strong hover:bg-brand border-transparent text-white;
+  }
+  .btn-ghost {
+    @apply text-muted-foreground hover:text-foreground border-transparent hover:bg-white/5;
+  }
+  .link {
+    @apply text-brand underline-offset-2 hover:underline;
+  }
+  .skeleton {
+    @apply animate-pulse rounded-md bg-white/[0.06];
+  }
+  .kbd {
+    @apply bg-secondary rounded border px-1 font-mono text-[10px];
   }
 }

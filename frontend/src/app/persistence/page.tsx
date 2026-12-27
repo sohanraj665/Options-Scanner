@@ -1,5 +1,6 @@
 "use client";
 
+import { Timer } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Data, Layout } from "plotly.js-dist-min";
 
@@ -121,11 +122,22 @@ export default function PersistencePage() {
   return (
     <div>
       <PageHeader
+        icon={Timer}
+        help={{
+          id: "persistence",
+          steps: [
+            <>An <b>episode</b> starts when a pair turns profitable after fees and ends when it stops being profitable.</>,
+            <>The <b>survival curve</b> shows the share of opportunities still alive after N seconds — the key question for “can I act in time?”.</>,
+            <><b>Median life</b> is the time by which half of the opportunities have disappeared.</>,
+            <>Episodes cut short by a data outage or restart are counted as <b>censored</b>, not as ended, so the numbers stay honest.</>,
+          ],
+          tip: <>If the median life is shorter than the time you need to place two orders on two apps, the edge is not practically tradable.</>,
+        }}
         title="Opportunity Persistence"
         subtitle={`How long Delta ↔ ${venue.name} edges stay tradable after fees: the test for whether alerts and subscriptions can work`}
       />
 
-      <div className="bg-card mb-3 flex flex-wrap items-end gap-3 rounded-lg border p-3">
+      <div className="surface mb-4 flex flex-wrap items-end gap-3 p-3">
         <Field label="Asset" htmlFor="p-asset">
           <Select
             id="p-asset"
@@ -205,7 +217,7 @@ export default function PersistencePage() {
       </div>
 
       <div className="mb-4 grid gap-4 xl:grid-cols-2">
-        <section className="bg-card rounded-lg border p-3">
+        <section className="surface  p-3">
           <h2 className="text-sm font-semibold">Survival curve: share of opportunities still live after t seconds</h2>
           {curveData.length ? (
             <PlotlyChart data={curveData} layout={curveLayout} height={300} ariaLabel="Share of opportunities still live over time" />
@@ -214,7 +226,7 @@ export default function PersistencePage() {
           )}
           <p className="text-muted-foreground text-[11px]">Dotted lines at 1 min and 5 min. Still-open and interrupted episodes count as censored.</p>
         </section>
-        <section className="bg-card rounded-lg border p-3">
+        <section className="surface  p-3">
           <h2 className="text-sm font-semibold">How long ended opportunities lasted</h2>
           {d && d.ended ? (
             <PlotlyChart data={histData} layout={histLayout} height={300} ariaLabel="Histogram of opportunity durations" />
@@ -228,7 +240,7 @@ export default function PersistencePage() {
       </div>
 
       <div className="mb-4 grid gap-4 lg:grid-cols-3">
-        <section className="bg-card rounded-lg border">
+        <section className="surface ">
           <h2 className="border-b px-3 py-2 text-sm font-semibold">Still live after…</h2>
           <table className="data-table">
             <thead>
@@ -256,7 +268,7 @@ export default function PersistencePage() {
       <EpisodeTable title="Live right now (longest first)" rows={d?.open ?? []} live />
       <EpisodeTable title="Recently ended" rows={d?.recent ?? []} />
 
-      <section className="bg-card text-muted-foreground mt-4 rounded-lg border p-3 text-xs">
+      <section className="surface text-muted-foreground mt-4 p-4 text-xs">
         <h2 className="text-foreground mb-1 text-sm font-semibold">How this is measured</h2>
         <p>{d?.live_definition}</p>
         <p className="mt-1">
@@ -271,7 +283,7 @@ export default function PersistencePage() {
 
 function GroupTable({ title, rows }: { title: string; rows: GroupStats[] }) {
   return (
-    <section className="bg-card rounded-lg border">
+    <section className="surface ">
       <h2 className="border-b px-3 py-2 text-sm font-semibold">{title}</h2>
       <table className="data-table">
         <thead>
@@ -305,7 +317,7 @@ const REASON: Record<string, { label: string; variant: "secondary" | "warning" }
 
 function EpisodeTable({ title, rows, live = false }: { title: string; rows: EpisodeRow[]; live?: boolean }) {
   return (
-    <section className="bg-card mb-4 overflow-auto rounded-lg border" style={{ maxHeight: "50vh" }}>
+    <section className="surface mb-4 overflow-auto" style={{ maxHeight: "50vh" }}>
       <h2 className="border-b px-3 py-2 text-sm font-semibold">
         {title} <span className="text-muted-foreground font-normal">({rows.length})</span>
       </h2>

@@ -30,7 +30,7 @@ Do not start the next phase without explicit approval.
   - Settlement: Delta legs use the official `settlement_price` from `/v2/products/{symbol}`; Bybit-backed legs use a 30-minute TWAP of the stored Bybit index.
   - Short-leg margin (15%) is an assumption.
   - Never let a client send prices.
-- Frontend pages: `/` dashboard, `/scanner`, `/persistence`, `/paper`, `/strategies`, `/chain`, `/forwards`, `/methodology`. The venue selector (CoinSwitch / Shark / CoinDCX) is global (`components/venue-context.tsx`).
+- Frontend pages: `/` dashboard, `/scanner`, `/persistence`, `/paper`, `/strategies`, `/chain`, `/forwards`, `/guide`, `/methodology`. Plain-language help: every page has a `PageHeader` help panel, column headers use `Th`/`InfoTip` fed by `lib/glossary.ts`, and errors go through `lib/friendly-error.ts`. Brand violet (`--brand`) is for UI chrome only, never for chart series. The venue selector (CoinSwitch / Shark / CoinDCX) is global (`components/venue-context.tsx`).
 - Chart colours follow the data-viz reference palette (dark steps): Delta = `#338ced`, Bybit-backed venue = `#e76624`. Keep that mapping on every chart.
 
 ## Data sources vs venues (important)

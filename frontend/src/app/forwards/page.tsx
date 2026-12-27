@@ -1,5 +1,6 @@
 "use client";
 
+import { LineChart } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Data, Layout } from "plotly.js-dist-min";
 
@@ -58,17 +59,27 @@ export default function ForwardsPage() {
   return (
     <div>
       <PageHeader
+        icon={LineChart}
+        help={{
+          id: "forwards",
+          steps: [
+            <>Buying a call and selling a put at the same strike behaves like owning the asset at expiry: that is a <b>synthetic forward</b>.</>,
+            <>Its price (strike + call − put) tells you where the market expects the asset to settle.</>,
+            <><b>Basis</b> is that forward minus today&apos;s index price. Annualised, it is the market&apos;s funding rate.</>,
+            <>If the two venues&apos; forwards disagree by more than fees, there is a forward-level arbitrage.</>,
+          ],
+        }}
         title="Synthetic Forwards"
         subtitle="Forward implied by put-call parity: F = K + C − P, using executable prices (buy F: K + C.ask − P.bid · sell F: K + C.bid − P.ask)"
       />
-      <div className="bg-card mb-3 flex flex-wrap items-end gap-3 rounded-lg border p-3">
+      <div className="surface mb-4 flex flex-wrap items-end gap-3 p-3">
         <Field label="Asset" htmlFor="fw-asset">
           <Select id="fw-asset" value={effAsset} onChange={setAsset} options={venue.assets.map((a) => ({ value: a, label: a }))} />
         </Field>
       </div>
       <ErrorBanner error={res.error} />
 
-      <section className="bg-card mb-4 rounded-lg border p-3">
+      <section className="surface mb-4  p-3">
         <h2 className="mb-1 text-sm font-semibold">Basis term structure — {effAsset}</h2>
         {rows.length ? (
           <PlotlyChart data={chartData} layout={layout} height={300} ariaLabel={`Annualized forward basis by expiry for ${effAsset}`} />
@@ -80,7 +91,7 @@ export default function ForwardsPage() {
         </p>
       </section>
 
-      <div className={cn("bg-card overflow-auto rounded-lg border", res.stale && "opacity-60")}>
+      <div className={cn("surface overflow-auto", res.stale && "opacity-60")}>
         <table className="data-table">
           <thead>
             <tr>

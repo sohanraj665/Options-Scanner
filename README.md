@@ -15,6 +15,7 @@ An analytics-only platform for crypto options arbitrage on BTC, ETH and XAUT (go
 | **Strategy Scanner** `/strategies` | No-arbitrage bound violations on executable prices: vertical monotonicity / width bound, butterfly convexity, box long/short (with implied yield), calendar (time value, soft), cross-venue synthetic forward. Fees for every leg |
 | **Option Chain** `/chain` | Calls/puts with model IV (exchange IV alongside), delta, vega, theta, plus an IV smile comparing both venues |
 | **Synthetic Forwards** `/forwards` | Put-call-parity forwards per expiry, basis and annualized basis term structure, cross-venue forward edge |
+| **Guide** `/guide` | Four-step start, an annotated scanner row, why a gap is not guaranteed profit, full glossary |
 | **Fees & Methodology** `/methodology` | Fee profiles (verified vs assumed), every formula, flag glossary, venue/data-source mapping |
 
 Key modelling choices:

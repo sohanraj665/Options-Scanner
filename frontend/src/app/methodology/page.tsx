@@ -1,5 +1,7 @@
 "use client";
 
+import { Calculator } from "lucide-react";
+
 import { Badge } from "@/components/ui/badge";
 import { ErrorBanner, PageHeader } from "@/components/ui-bits";
 import { VenueList } from "@/components/venue-list";
@@ -112,12 +114,12 @@ export default function MethodologyPage() {
 
   return (
     <div className="max-w-6xl space-y-6">
-      <PageHeader title="Fees & Methodology" subtitle="Every number on this platform, and where it comes from" />
+      <PageHeader icon={Calculator} title="Fees & Methodology" subtitle="Every number on this platform, and where it comes from: fees, formulas, data sources and their confidence." />
 
       <section>
         <h2 className="mb-2 text-base font-semibold">Fee profiles</h2>
         <ErrorBanner error={fees.error} />
-        <div className="bg-card overflow-auto rounded-lg border">
+        <div className="surface overflow-auto">
           <table className="data-table">
             <thead>
               <tr>
@@ -147,7 +149,7 @@ export default function MethodologyPage() {
                   <td className="text-right">{rate(f.delivery_cap)}</td>
                   <td>{f.daily_delivery_exempt ? "yes" : "no"}</td>
                   <td>{f.gst_included ? "included in rate" : `+${rate(f.gst_rate)}`}</td>
-                  <td className="text-muted-foreground max-w-md whitespace-normal">
+                  <td className="text-muted-foreground max-w-md min-w-80 text-xs leading-relaxed break-words whitespace-normal [overflow-wrap:anywhere]">
                     {f.source}
                     {f.notes && <div className="mt-0.5">{f.notes}</div>}
                   </td>
@@ -166,7 +168,7 @@ export default function MethodologyPage() {
         <h2 className="mb-2 text-base font-semibold">Formulas</h2>
         <div className="grid gap-3 md:grid-cols-2">
           {FORMULAS.map((f) => (
-            <div key={f.title} className="bg-card rounded-lg border p-3">
+            <div key={f.title} className="surface  p-3">
               <h3 className="mb-1.5 text-sm font-semibold">{f.title}</h3>
               <ul className="space-y-1 font-mono text-xs">
                 {f.lines.map((l) => (
@@ -181,7 +183,7 @@ export default function MethodologyPage() {
 
       <section>
         <h2 className="mb-2 text-base font-semibold">Row flags</h2>
-        <div className="bg-card rounded-lg border">
+        <div className="surface ">
           <table className="data-table">
             <tbody>
               {Object.entries(FLAG_INFO).map(([k, f]) => (

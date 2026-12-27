@@ -83,7 +83,7 @@ export function PaperTradePanel({
   const p = preview;
   const qtyInvalid = !qtyText || Number(qtyText) <= 0;
   return (
-    <section className="rounded-lg border border-sky-500/40 bg-sky-500/5 p-4">
+    <section className="border-brand/35 bg-brand-soft/40 rounded-xl border p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">
           Paper trade <Badge variant="secondary" className="ml-1">simulated · virtual ₹</Badge>
@@ -128,7 +128,7 @@ export function PaperTradePanel({
           type="button"
           disabled={busy || qtyInvalid || !p?.ok || !account.id}
           onClick={place}
-          className="ml-auto h-9 rounded-md bg-sky-600 px-4 text-sm font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40"
+          className="btn btn-primary ml-auto"
         >
           {busy ? "Placing…" : "Place paper trade"}
         </button>

@@ -1,10 +1,11 @@
 "use client";
 
+import { Table2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Data, Layout } from "plotly.js-dist-min";
 
 import { CHART, PlotlyChart } from "@/components/charts/plotly-chart";
-import { Empty, ErrorBanner, Field, PageHeader, Select, StatCard } from "@/components/ui-bits";
+import { Empty, ErrorBanner, Field, PageHeader, Select, SkeletonRows, StatCard } from "@/components/ui-bits";
 import { useVenue } from "@/components/venue-context";
 import { apiPath, type ChainResponse, type ChainSide, type Expiry, type SmileSeries } from "@/lib/api";
 import { iv, num, qty, utcDateTime } from "@/lib/format";
@@ -84,8 +85,21 @@ export default function ChainPage() {
 
   return (
     <div>
-      <PageHeader title="Option Chain & IV Smile" subtitle="Black-76 implied vol and greeks computed from executable bid/ask (r = 0), next to exchange IV" />
-      <div className="bg-card mb-3 flex flex-wrap items-end gap-3 rounded-lg border p-3">
+      <PageHeader
+        icon={Table2}
+        title="Option Chain & IV Smile"
+        subtitle="Every strike of one expiry, with bid/ask, our own implied volatility and greeks (Black-76) next to the exchange's IV."
+        help={{
+          id: "chain",
+          steps: [
+            <>Pick an asset and expiry. <b>Calls</b> are on the left, <b>puts</b> on the right, strikes in the middle.</>,
+            <>The <b>IV smile</b> chart shows how expensive options are at each strike: Delta in blue, the Bybit-backed venue in orange.</>,
+            <>Where the two curves separate, one venue is pricing volatility higher — that is where cross-venue gaps tend to appear.</>,
+          ],
+          tip: <>Our IV is computed from executable bid and ask (r = 0); exchange IV is shown alongside for comparison.</>,
+        }}
+      />
+      <div className="surface mb-4 flex flex-wrap items-end gap-3 p-3">
         <Field label="Asset" htmlFor="c-asset">
           <Select id="c-asset" value={effAsset} onChange={setAsset} options={venue.assets.map((a) => ({ value: a, label: a }))} />
         </Field>
@@ -120,7 +134,7 @@ export default function ChainPage() {
 
       <ErrorBanner error={chain.error ?? smile.error ?? expiries.error} />
 
-      <section className="bg-card mb-4 rounded-lg border p-3">
+      <section className="surface mb-4  p-3">
         <h2 className="mb-1 text-sm font-semibold">IV smile — {effAsset} {expiry} (OTM options, both venues)</h2>
         {smileData.some((d) => (d as { x: number[] }).x.length) ? (
           <PlotlyChart data={smileData} layout={smileLayout} height={340} ariaLabel={`Implied volatility smile for ${effAsset} ${expiry}`} />
@@ -129,7 +143,7 @@ export default function ChainPage() {
         )}
       </section>
 
-      <div className={cn("bg-card overflow-auto rounded-lg border", chain.stale && "opacity-60")} style={{ maxHeight: "70vh" }}>
+      <div className={cn("surface overflow-auto", chain.stale && "opacity-60")} style={{ maxHeight: "70vh" }}>
         <table className="data-table">
           <thead>
             <tr>
@@ -170,7 +184,7 @@ export default function ChainPage() {
             })}
           </tbody>
         </table>
-        {chain.loading && <Empty>Loading…</Empty>}
+        {chain.loading && <SkeletonRows rows={8} />}
       </div>
       <p className="text-muted-foreground mt-2 text-[11px]">
         Shaded cells are in the money (vs the forward). ATM row is highlighted. IV shows model mid; exchange mark IV in brackets. Vega per 1 vol

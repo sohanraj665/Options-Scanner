@@ -62,10 +62,10 @@ export function CrossDetailDrawer({
             <h2 className="text-lg font-semibold">{pairKey.replaceAll("|", " · ")}</h2>
           </div>
           <div className="flex gap-2">
-            <button type="button" className="bg-secondary h-8 rounded-md border px-3 text-sm hover:bg-white/10" onClick={() => setRefresh((n) => n + 1)}>
+            <button type="button" className="btn btn-secondary" onClick={() => setRefresh((n) => n + 1)}>
               ↻ Refresh
             </button>
-            <button type="button" className="bg-secondary h-8 rounded-md border px-3 text-sm hover:bg-white/10" onClick={onClose}>
+            <button type="button" className="btn btn-secondary" onClick={onClose}>
               ✕ Close
             </button>
           </div>

@@ -1,0 +1,99 @@
+// Plain-language explanations shown in tooltips and on the Guide page.
+// Keep each one short: what it is, and why it matters to the user.
+
+export type Term = { term: string; short: string; long?: string };
+
+export const GLOSSARY: Record<string, Term> = {
+  arbitrage: {
+    term: "Cross-venue arbitrage",
+    short: "Buying an option where it is cheap and selling the same option where it is dear, at the same moment.",
+    long: "Here the two places are Delta Exchange India and an Indian venue that shows Bybit's order book (CoinSwitch, Shark, CoinDCX). The profit is the price gap minus every fee.",
+  },
+  bid: { term: "Bid", short: "The best price someone will pay right now. You SELL at the bid." },
+  ask: { term: "Ask", short: "The cheapest price someone will sell at right now. You BUY at the ask." },
+  executable: {
+    term: "Executable price",
+    short: "A price you could actually trade at: buy at the ask, sell at the bid. Never the mid or mark price.",
+  },
+  diff: {
+    term: "Gross gap (Diff $)",
+    short: "Sell-venue bid minus buy-venue ask, per 1 BTC / ETH / XAUT, before fees.",
+  },
+  fees: {
+    term: "Fees",
+    short: "Trading fees on both legs plus the estimated settlement fee at expiry, including 18% GST.",
+  },
+  net: {
+    term: "Net profit per unit",
+    short: "Gross gap minus all fees, for 1 unit of the underlying (1 BTC, 1 ETH or 1 XAUT). This is the number that matters.",
+  },
+  max_qty: {
+    term: "Max size",
+    short: "How much you can trade at these prices: the smaller of the two order-book sizes, rounded to both venues' lot size.",
+  },
+  net_at_qty: { term: "Profit at max size", short: "Net profit per unit × max size: the most this edge can pay right now." },
+  live_for: {
+    term: "Live for",
+    short: "How long this edge has stayed profitable after fees, measured every scan (about 10 s).",
+  },
+  settle_gap: {
+    term: "Settlement gap",
+    short: "Bybit options settle at 08:00 UTC, Delta at 12:00 UTC (XAUT 16:00). In between, one leg is open on its own and the price can move.",
+  },
+  gap_risk: {
+    term: "Gap risk (1σ)",
+    short: "A typical (one standard deviation) price move of the open leg during the settlement gap, in USD per unit.",
+  },
+  edge_risk: {
+    term: "Edge / risk",
+    short: "Net profit ÷ gap risk. Above 2 the edge comfortably covers a normal move; below 1 a normal move can wipe it out.",
+  },
+  risk_level: {
+    term: "Risk level",
+    short: "Low: edge ≥ 2× a normal gap move (or no gap). Medium: 1–2×. High: below 1×, or a stale / very wide quote.",
+  },
+  iv: {
+    term: "Implied volatility (IV)",
+    short: "The volatility that makes the option model match the market price. Higher IV = more expensive option.",
+  },
+  forward: {
+    term: "Forward",
+    short: "The market's price for the underlying at the expiry date. Options are priced against it, not against spot.",
+  },
+  basis: {
+    term: "Basis",
+    short: "How far the forward is above spot. Annualised, it is roughly the funding rate the market charges.",
+  },
+  strategy_bound: {
+    term: "No-arbitrage bound",
+    short: "A price relationship that must always hold (e.g. a call spread can never be worth more than its width). A break can be a free edge.",
+  },
+  box: {
+    term: "Box",
+    short: "Call spread + put spread that pays exactly the strike width at expiry. Its 'profit' is usually just an interest rate.",
+  },
+  survival: {
+    term: "Survival curve",
+    short: "The share of opportunities still alive after t seconds. Steep drop = edges vanish fast.",
+  },
+  paper: {
+    term: "Paper trading",
+    short: "Practice with virtual money at real live prices. Nothing is ever sent to an exchange.",
+  },
+  proxy: {
+    term: "Proxy data",
+    short: "CoinSwitch, Shark and CoinDCX are shown with Bybit's order book, because research points to Bybit as their liquidity source. They are not first-party quotes from those apps.",
+  },
+  fee_assumed: {
+    term: "Assumed fees",
+    short: "Some fee numbers could not be confirmed from official pages. Treat net profit on those venues as an estimate.",
+  },
+  margin: {
+    term: "Margin",
+    short: "Money blocked while you hold a short (sold) option. In paper trading it is 15% of the notional value — an assumption.",
+  },
+};
+
+export function term(key: string): Term | undefined {
+  return GLOSSARY[key];
+}

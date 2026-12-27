@@ -72,3 +72,37 @@ async def test_redis_connects():
         assert info["redis_version"]
     finally:
         await client.aclose()
+
+
+async def test_snapshot_retention_deletes_only_older_rows(engine):
+    from datetime import UTC, datetime
+
+    from app.ingestion.persist import delete_snapshots_before
+
+    symbol = "TEST-RETENTION-1JAN00-1-C"
+    async with engine.begin() as conn:
+        iid = await conn.scalar(
+            text(
+                "INSERT INTO instruments (data_source, source_symbol, underlying, kind, option_type,"
+                " strike, expiry, contract_size, quote_currency, settle_currency, is_active)"
+                " VALUES ('bybit', :s, 'BTC', 'option', 'C', 1, '2000-01-01T08:00:00Z', 1,"
+                " 'USDT', 'USDT', false) RETURNING id"
+            ),
+            {"s": symbol},
+        )
+        for hour in (0, 1, 3):
+            await conn.execute(
+                text("INSERT INTO market_snapshots (time, instrument_id) VALUES (:t, :i)"),
+                {"t": datetime(2000, 1, 1, hour, tzinfo=UTC), "i": iid},
+            )
+    try:
+        deleted = await delete_snapshots_before(engine, datetime(2000, 1, 1, 2, 0, tzinfo=UTC))
+        assert deleted == 2
+        async with engine.connect() as conn:
+            left = await conn.scalar(
+                text("SELECT count(*) FROM market_snapshots WHERE instrument_id = :i"), {"i": iid}
+            )
+        assert left == 1
+    finally:
+        async with engine.begin() as conn:
+            await conn.execute(text("DELETE FROM instruments WHERE id = :i"), {"i": iid})

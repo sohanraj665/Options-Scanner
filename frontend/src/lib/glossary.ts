@@ -34,7 +34,7 @@ export const GLOSSARY: Record<string, Term> = {
   net_at_qty: { term: "Profit at max size", short: "Net profit per unit × max size: the most this edge can pay right now." },
   live_for: {
     term: "Live for",
-    short: "How long this edge has stayed profitable after fees, measured every scan (about 10 s).",
+    short: "How long this edge has stayed profitable after fees, measured on every scan (every few seconds).",
   },
   settle_gap: {
     term: "Settlement gap",

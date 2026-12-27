@@ -8,7 +8,7 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,10 +30,23 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
+    # Single-service hosting (Render): serve the website's static export from this
+    # directory at "/" next to the API. Unset locally (the frontend has its own server).
+    frontend_dir: str | None = None
+
     # Public deployment: per-client request limits (app/core/ratelimit.py). Trust the
     # X-Forwarded-For header only when the API sits behind a proxy such as Netlify.
     rate_limit_enabled: bool = True
     trust_proxy_headers: bool = False
+
+    @field_validator("database_url")
+    @classmethod
+    def _asyncpg_driver(cls, v: str) -> str:
+        """Hosts such as Render hand out postgres:// or postgresql:// URLs; use asyncpg."""
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+asyncpg://" + v[len(prefix):]
+        return v
 
     # Public market-data endpoints (no API keys are used anywhere in this project).
     # api.bybit.com is blocked on some Indian networks; api.bytick.com is Bybit's documented
@@ -49,6 +62,11 @@ class Settings(BaseSettings):
     scan_interval_seconds: float = 10.0
     instrument_refresh_seconds: float = 600.0
     persist_interval_seconds: float = 60.0
+    # Delete market snapshots older than this many hours (0 = keep everything). Small
+    # hosted databases (e.g. Render's free 1 GB Postgres) fill up in about a day otherwise:
+    # every minute stores ~2,500 rows. Keep at least 1 h: paper settlement needs the last
+    # 30 min of index prices before each expiry.
+    snapshot_retention_hours: float = Field(0.0, ge=0.0)
     stale_quote_seconds: float = 60.0
 
     # Paper trading (simulated only - no orders ever leave the platform).

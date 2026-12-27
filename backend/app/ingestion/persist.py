@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import func
+from sqlalchemy import delete, func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -44,6 +44,12 @@ async def upsert_instruments(
             for row in await conn.execute(stmt):
                 ids[(row.data_source, row.source_symbol)] = row.id
     return ids
+
+
+async def delete_snapshots_before(engine: AsyncEngine, cutoff: datetime) -> int:
+    async with engine.begin() as conn:
+        result = await conn.execute(delete(MarketSnapshot).where(MarketSnapshot.time < cutoff))
+    return result.rowcount or 0
 
 
 async def insert_snapshots(

@@ -1,0 +1,16 @@
+# Build context of Dockerfile.render (repo root). Never ship secrets or local builds.
+.env
+.env.*
+!.env.example
+.git
+**/node_modules
+**/.next
+**/out
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+backend/tests
+docs
+*.jpeg
+*.png

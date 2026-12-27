@@ -100,7 +100,7 @@ export default function CrossScannerPage() {
         subtitle={
           <>
             The same option on <span className="text-series-delta">Delta Exchange India</span> and{" "}
-            <span className="text-series-venue">{venue.name}</span>, compared every 10 seconds. A row means you could buy on one and
+            <span className="text-series-venue">{venue.name}</span>, re-checked every few seconds. A row means you could buy on one and
             sell on the other for more — shown after every fee.
           </>
         }

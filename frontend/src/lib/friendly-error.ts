@@ -37,7 +37,7 @@ const RULES: { test: RegExp; title: string; hint: string }[] = [
   {
     test: /stale/i,
     title: "Prices are a little old",
-    hint: "A quote is older than 60 seconds. Wait for the next scan (about 10 s).",
+    hint: "A quote is older than 60 seconds. Wait for the next scan (a few seconds).",
   },
   {
     test: /timeout|timed out/i,

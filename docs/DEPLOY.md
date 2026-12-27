@@ -1,4 +1,48 @@
-# Deploying for free: Netlify + an always-on server
+# Deploying
+
+Two supported setups:
+
+- **Option A: Render.** One click from `render.yaml`, everything on Render, one URL.
+- **Option B: Netlify + an always-on server.** The website on Netlify, the backend on a
+  free Oracle Cloud VM (or any Ubuntu VPS).
+
+## Option A: Render (Blueprint)
+
+`render.yaml` creates three resources in the **Frankfurt** region:
+
+| Resource | Plan | What it is |
+|---|---|---|
+| `options-scanner` web service | free | `Dockerfile.render`: the API **and** the website's static export, served from one URL. No proxy or CORS is needed |
+| `options-scanner-db` | free | PostgreSQL 16 (plain Postgres; the TimescaleDB step is skipped automatically) |
+| `options-scanner-redis` | free | Key Value (Redis), reachable only inside the account |
+
+The region is Frankfurt because Bybit refuses traffic from the US and Singapore, Render's
+other regions. The region cannot be changed after creation.
+
+### Steps
+
+1. dashboard.render.com → sign in with GitHub.
+2. **New → Blueprint** → choose the `Options-Scanner` repo → **Apply**.
+3. Wait for the first build (about 5–10 minutes). The site is
+   `https://options-scanner-xxxx.onrender.com`.
+4. Check it: `/health/ready` returns `"status": "ok"`, and the dashboard's feed chips turn green.
+
+Every push to `main` redeploys automatically.
+
+### Free-plan limits (read before relying on it)
+
+| Limit | Effect | What to do |
+|---|---|---|
+| The free web service **sleeps after 15 min without visitors**; waking takes about 1 min | No scanning or persistence data while asleep; paper trades settle late | Free uptime monitor (e.g. UptimeRobot) calling `/health/live` every 5 min, or upgrade the service to Starter ($7/month) |
+| Free Postgres **expires 30 days** after creation | Database deleted unless upgraded | Upgrade (Basic, about $6/month), or create a free Neon database and set `DATABASE_URL` to it |
+| 1 GB database | Snapshots alone would fill it in about a day | `SNAPSHOT_RETENTION_HOURS=6` keeps only the last 6 h (about 220 MB) |
+| 0.1 CPU, 512 MB RAM | One scan takes about 0.6 s of a full core | `SCAN_INTERVAL_SECONDS=20` |
+| Free Key Value is not persistent | Redis holds nothing that must survive a restart | none |
+
+If the Bybit feed shows errors after deploying (dashboard → System status), Bybit is refusing
+Render's IP range. Use Option B with an India region.
+
+## Option B: Netlify + an always-on server
 
 The platform has two halves:
 
@@ -19,7 +63,7 @@ Browser ──HTTPS──> Netlify (static website) ──/api/*, /health/* (_re
 The browser only talks to the Netlify site, so the site stays HTTPS without a domain or a
 certificate on the server.
 
-## 1. Create the server (Oracle Cloud Always Free)
+### 1. Create the server (Oracle Cloud Always Free)
 
 1. Sign up at cloud.oracle.com. As **home region** pick **India West (Mumbai)** or **India
    South (Hyderabad)**: Bybit refuses some regions (e.g. the US), and the home region cannot
@@ -34,7 +78,7 @@ certificate on the server.
    Rule**: source `0.0.0.0/0`, TCP, destination port `8000`.
 4. Note the instance's **public IP**.
 
-## 2. Start the backend on the server
+### 2. Start the backend on the server
 
 ```bash
 ssh -i <key-file> ubuntu@<server-ip>
@@ -49,7 +93,7 @@ a random database password (never committed), and starts db, redis and backend w
 
 Check from your laptop: `http://<server-ip>:8000/health/ready` should return `"status": "ok"`.
 
-## 3. Deploy the website on Netlify
+### 3. Deploy the website on Netlify
 
 1. app.netlify.com → **Add new site → Import an existing project → GitHub** →
    `Options-Scanner`. Leave the build settings empty: the repo's `netlify.toml` sets base

@@ -195,7 +195,7 @@ On PowerShell use `$env:RUN_INTEGRATION=1; uv run pytest`.
 
 ## Deployment
 
-Free setup: the website on Netlify (`netlify.toml`) and the backend, database and Redis on an always-on server (`docker-compose.prod.yml`, `deploy/server-setup.sh`). Step by step: [docs/DEPLOY.md](docs/DEPLOY.md).
+Render (one click): `render.yaml` deploys the API and the website as one service with Postgres and Key Value. Alternative free setup: the website on Netlify (`netlify.toml`) and the backend, database and Redis on an always-on server (`docker-compose.prod.yml`, `deploy/server-setup.sh`). Step by step: [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Port conflicts
 

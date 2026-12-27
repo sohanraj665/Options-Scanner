@@ -53,3 +53,33 @@ def test_settings_require_database_and_redis(monkeypatch):
 def test_bybit_default_uses_reachable_domain():
     s = Settings(database_url="x", redis_url="y", _env_file=None)  # type: ignore[call-arg]
     assert s.bybit_rest_base_url == "https://api.bytick.com"
+
+
+def test_database_url_gets_asyncpg_driver():
+    from app.core.config import Settings
+
+    for raw in ("postgres://u:p@h/db", "postgresql://u:p@h/db", "postgresql+asyncpg://u:p@h/db"):
+        s = Settings(database_url=raw, redis_url="redis://x")
+        assert s.database_url == "postgresql+asyncpg://u:p@h/db"
+
+
+async def test_frontend_dir_is_served_after_api_routes(tmp_path):
+    from httpx import ASGITransport, AsyncClient
+
+    from app.core.config import Settings
+    from app.main import create_app
+
+    (tmp_path / "index.html").write_text("<h1>home</h1>")
+    (tmp_path / "404.html").write_text("<h1>missing</h1>")
+    (tmp_path / "scanner").mkdir()
+    (tmp_path / "scanner" / "index.html").write_text("<h1>scanner</h1>")
+    app = create_app(
+        Settings(database_url="postgresql://u:p@127.0.0.1:1/test", redis_url="redis://127.0.0.1:1/0",
+                 frontend_dir=str(tmp_path), ingestion_enabled=False, paper_enabled=False)
+    )
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
+        assert (await c.get("/")).text == "<h1>home</h1>"
+        assert (await c.get("/scanner/")).text == "<h1>scanner</h1>"
+        assert (await c.get("/health/live")).json()["status"] == "ok"
+        missing = await c.get("/nope/")
+        assert missing.status_code == 404 and "missing" in missing.text

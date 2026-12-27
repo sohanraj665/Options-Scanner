@@ -23,7 +23,7 @@ const STEPS: { icon: LucideIcon; title: string; body: string; href: string; cta:
   {
     icon: ScanSearch,
     title: "Find a price gap",
-    body: "The Cross Scanner compares the same option on Delta Exchange India and on your chosen Indian venue, every 10 seconds, after all fees.",
+    body: "The Cross Scanner compares the same option on Delta Exchange India and on your chosen Indian venue, every few seconds (one scan), after all fees.",
     href: "/scanner",
     cta: "Open Cross Scanner",
   },

@@ -2,9 +2,11 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.adapters.bybit.client import BybitAdapter
 from app.adapters.delta_india.client import DeltaIndiaAdapter
@@ -44,6 +46,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             instrument_refresh_s=settings.instrument_refresh_seconds,
             stale_s=settings.stale_quote_seconds,
             persist_interval_s=settings.persist_interval_seconds,
+            snapshot_retention_h=settings.snapshot_retention_hours,
         )
         app.state.ingestion = svc
         svc.start()
@@ -104,6 +107,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(venues.router)
     app.include_router(market.router)
     app.include_router(paper.router)
+    if settings.frontend_dir and Path(settings.frontend_dir, "index.html").is_file():
+        # Mounted last so every API route wins; html=True serves index.html and 404.html.
+        app.mount("/", StaticFiles(directory=settings.frontend_dir, html=True), name="frontend")
     return app
 
 

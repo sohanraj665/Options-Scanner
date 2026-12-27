@@ -179,7 +179,7 @@ export default function Dashboard() {
           {cross.loading ? (
             <SkeletonRows rows={6} />
           ) : top.length === 0 ? (
-            <Empty icon={ScanSearch}>No gap survives fees right now. The scanner checks again every 10 seconds.</Empty>
+            <Empty icon={ScanSearch}>No gap survives fees right now. The scanner checks again on the next scan, in a few seconds.</Empty>
           ) : (
             <ul className="divide-y divide-white/5">
               {top.map((r) => {

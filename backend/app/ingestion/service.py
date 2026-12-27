@@ -23,7 +23,7 @@ from app.analytics.engine import ScanSnapshot, run_scan
 from app.analytics.persistence import END_DATA_GAP, END_SHUTDOWN, Episode, EpisodeTracker
 from app.core.logging import get_logger
 from app.core.timeutil import utc_now
-from app.ingestion.persist import insert_snapshots, upsert_instruments
+from app.ingestion.persist import delete_snapshots_before, insert_snapshots, upsert_instruments
 from app.services.persistence import live_observations, save_episodes
 
 log = get_logger(__name__)
@@ -51,6 +51,7 @@ class IngestionService:
         instrument_refresh_s: float = 600.0,
         persist_interval_s: float = 60.0,
         stale_s: float = 60.0,
+        snapshot_retention_h: float = 0.0,
     ):
         self.adapters = adapters
         self.underlyings = underlyings
@@ -59,6 +60,8 @@ class IngestionService:
         self.instrument_refresh_s = instrument_refresh_s
         self.persist_interval_s = persist_interval_s
         self.stale_s = stale_s
+        self.snapshot_retention_h = snapshot_retention_h
+        self._pruned_at = 0.0
         self.tracker = EpisodeTracker()  # mutated only on the event loop
 
         self.instruments: dict[Key, NormalizedInstrument] = {}
@@ -172,6 +175,15 @@ class IngestionService:
             log.warning("source_refresh_failed", source=src, error=st.last_error)
             return False
 
+    async def _prune(self, when: datetime) -> None:
+        """Apply snapshot retention at most every 10 minutes."""
+        assert self.db is not None
+        if self.snapshot_retention_h <= 0 or time.monotonic() - self._pruned_at < 600:
+            return
+        self._pruned_at = time.monotonic()
+        deleted = await delete_snapshots_before(self.db, when - timedelta(hours=self.snapshot_retention_h))
+        log.info("snapshots_pruned", rows=deleted, retention_h=self.snapshot_retention_h)
+
     async def _persist(self, when: datetime) -> None:
         assert self.db is not None
         try:
@@ -180,5 +192,6 @@ class IngestionService:
                 self.instrument_ids.update(await upsert_instruments(self.db, missing))
             n = await insert_snapshots(self.db, when, dict(self.tickers), self.instrument_ids)
             log.info("snapshots_persisted", rows=n)
+            await self._prune(when)
         except Exception as exc:  # noqa: BLE001 - persistence must not break scanning
             log.warning("persist_failed", error=str(exc)[:300])

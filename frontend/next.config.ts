@@ -16,6 +16,9 @@ const backendOrigin = process.env.BACKEND_ORIGIN?.replace(/\/+$/, "");
 const nextConfig: NextConfig = {
   // Docker image: self-contained server bundle. Netlify: static export.
   output: staticExport ? "export" : "standalone",
+  // Export /scanner as scanner/index.html so any static file server (Netlify, or the
+  // backend's StaticFiles on Render) serves it without extra rules.
+  trailingSlash: staticExport,
   outputFileTracingRoot: projectRoot,
   // Not supported with a static export; nothing here uses "use cache", so the export
   // only loses build-time strictness, not behaviour.

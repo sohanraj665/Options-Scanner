@@ -1,0 +1,105 @@
+# Deploying for free: Netlify + an always-on server
+
+The platform has two halves:
+
+| Part | What it does | Where it runs |
+|---|---|---|
+| Website (`frontend/`) | Pages, charts, paper-trading UI | **Netlify** (free) |
+| Backend + TimescaleDB + Redis | Polls Bybit and Delta every 10 s, runs the scanner, stores history and paper accounts | **An always-on Linux server** |
+
+Netlify cannot run the backend: it only hosts websites and short-lived functions, while the
+backend must run 24x7 and needs a database. The free option for the server is
+**Oracle Cloud Always Free** (an Ampere ARM VM with up to 4 cores / 24 GB RAM, free for good;
+sign-up verifies a card but does not charge it). Any Ubuntu VPS works the same way.
+
+```
+Browser ──HTTPS──> Netlify (website) ──/api/*, /health/*──> http://<server-ip>:8000 (backend)
+```
+
+The browser only talks to the Netlify site, so the site stays HTTPS without a domain or a
+certificate on the server.
+
+## 1. Create the server (Oracle Cloud Always Free)
+
+1. Sign up at cloud.oracle.com. As **home region** pick **India West (Mumbai)** or **India
+   South (Hyderabad)**: Bybit refuses some regions (e.g. the US), and the home region cannot
+   be changed later.
+2. Compute → Instances → **Create instance**.
+   - Image: **Canonical Ubuntu 24.04**.
+   - Shape: **Ampere VM.Standard.A1.Flex**, 2 OCPU / 12 GB RAM (inside the free limits).
+     If Ampere capacity is unavailable, retry later or use **VM.Standard.E2.1.Micro**
+     (1 GB RAM: works, but slow to build).
+   - Download the SSH key it offers.
+3. Open port 8000 in Oracle's network: Instance → Subnet → Security List → **Add Ingress
+   Rule**: source `0.0.0.0/0`, TCP, destination port `8000`.
+4. Note the instance's **public IP**.
+
+## 2. Start the backend on the server
+
+```bash
+ssh -i <key-file> ubuntu@<server-ip>
+git clone https://github.com/sohanraj665/Options-Scanner.git
+cd Options-Scanner
+bash deploy/server-setup.sh
+```
+
+The script installs Docker, opens port 8000 in the server's own firewall, writes `.env` with
+a random database password (never committed), and starts db, redis and backend with
+`docker-compose.prod.yml`. When it finishes it prints the `BACKEND_ORIGIN` to use.
+
+Check from your laptop: `http://<server-ip>:8000/health/ready` should return `"status": "ok"`.
+
+## 3. Deploy the website on Netlify
+
+1. app.netlify.com → **Add new site → Import an existing project → GitHub** →
+   `Options-Scanner`. The repo's `netlify.toml` already sets base `frontend`, the build
+   command and Node 22.
+2. Site configuration → **Environment variables** → add
+   `BACKEND_ORIGIN` = `http://<server-ip>:8000` (no trailing slash).
+3. **Deploy**. The site appears at `https://<name>.netlify.app`. Rename it under
+   Site configuration → Change site name.
+
+`BACKEND_ORIGIN` is read at build time: after changing it, use **Deploys → Trigger deploy**.
+
+## Updating
+
+- Website: every push to `main` redeploys on Netlify automatically.
+- Backend: on the server run
+  ```bash
+  cd Options-Scanner && git pull
+  sudo docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+  ```
+  Migrations run on start.
+
+## Operations
+
+| Task | Command (on the server, in `Options-Scanner/`) |
+|---|---|
+| Status | `sudo docker compose -f docker-compose.yml -f docker-compose.prod.yml ps` |
+| Logs | `sudo docker compose -f docker-compose.yml -f docker-compose.prod.yml logs -f backend` |
+| Restart | `sudo docker compose -f docker-compose.yml -f docker-compose.prod.yml restart backend` |
+| DB backup | `sudo docker compose exec db pg_dump -U arb arb \| gzip > backup-$(date +%F).sql.gz` |
+
+All containers restart by themselves after a crash or a server reboot.
+
+## Public-site safeguards
+
+- Request limits per visitor (`app/core/ratelimit.py`): 600 reads/min, 60 POSTs/min,
+  10 new paper accounts/hour, and 500 new paper accounts/hour across all visitors.
+  The visitor is identified by the first `X-Forwarded-For` hop (`TRUST_PROXY_HEADERS=true`),
+  so a client that calls the server directly can spoof it. The site-wide cap still
+  bounds the damage.
+- The database and Redis are not reachable from outside the server.
+- No API keys exist anywhere: the backend reads public market data only and never
+  places orders.
+- The sidebar says the platform is analytics only and not investment advice.
+
+## Limits of the free setup
+
+- The backend is plain HTTP on port 8000. Visitors never see it (Netlify proxies it),
+  but traffic between Netlify and the server is unencrypted. It is public market data and
+  anonymous paper accounts only. With a domain, put Caddy in front for HTTPS.
+- Oracle can reclaim Always Free instances that sit almost idle. This backend polls every
+  10 s, so it normally stays active. Keep a DB backup anyway.
+- Netlify free covers 100 GB bandwidth/month. The site polls the API every few seconds per
+  open tab, so very heavy traffic needs a paid plan.

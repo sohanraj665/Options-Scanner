@@ -195,7 +195,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <span className="text-series-venue">●</span> {venue.name} prices = Bybit order book ({venue.confidence} evidence).{" "}
         <span className="text-series-delta">●</span> Delta Exchange India is a direct feed.
       </p>
-      <p className="text-muted-foreground/80 mt-2">Analytics only · public data · no order execution.</p>
+      <p className="text-muted-foreground/80 mt-2">Analytics only · no orders placed · not investment advice.</p>
     </div>
   );
 

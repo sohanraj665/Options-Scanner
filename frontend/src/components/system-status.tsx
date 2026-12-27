@@ -33,7 +33,7 @@ export function SystemStatus() {
       <Card>
         <CardHeader>
           <CardTitle>Backend API</CardTitle>
-          <CardDescription className="break-all">{API_BASE_URL}</CardDescription>
+          <CardDescription className="break-all">{API_BASE_URL || "Same site (proxied to the backend)"}</CardDescription>
         </CardHeader>
         <CardContent>
           {error ? (

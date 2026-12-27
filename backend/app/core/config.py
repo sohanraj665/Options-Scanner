@@ -30,6 +30,11 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
+    # Public deployment: per-client request limits (app/core/ratelimit.py). Trust the
+    # X-Forwarded-For header only when the API sits behind a proxy such as Netlify.
+    rate_limit_enabled: bool = True
+    trust_proxy_headers: bool = False
+
     # Public market-data endpoints (no API keys are used anywhere in this project).
     # api.bybit.com is blocked on some Indian networks; api.bytick.com is Bybit's documented
     # alternative domain.

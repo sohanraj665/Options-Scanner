@@ -12,6 +12,7 @@ from app.adapters.fx.coindcx import CoinDcxFx
 from app.api import health, market, paper, venues
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging, get_logger
+from app.core.ratelimit import RateLimitMiddleware, SlidingWindowLimiter, default_rules
 from app.db.redis import create_redis
 from app.db.session import create_engine, create_sessionmaker
 from app.ingestion.service import IngestionService
@@ -86,6 +87,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sessionmaker = create_sessionmaker(app.state.engine)
     app.state.redis = create_redis(settings.redis_url)
 
+    # Added first so CORS (added last) wraps it: 429 answers still carry CORS headers.
+    if settings.rate_limit_enabled:
+        app.add_middleware(
+            RateLimitMiddleware,
+            limiter=SlidingWindowLimiter(default_rules()),
+            trust_proxy=settings.trust_proxy_headers,
+        )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

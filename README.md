@@ -193,6 +193,10 @@ npm run lint && npm run typecheck && npm run build
 
 On PowerShell use `$env:RUN_INTEGRATION=1; uv run pytest`.
 
+## Deployment
+
+Free setup: the website on Netlify (`netlify.toml`) and the backend, database and Redis on an always-on server (`docker-compose.prod.yml`, `deploy/server-setup.sh`). Step by step: [docs/DEPLOY.md](docs/DEPLOY.md).
+
 ## Port conflicts
 
 All ports are bound to `127.0.0.1` only. If 5432 or 6379 is already used by another project, set `POSTGRES_PORT` / `REDIS_PORT` in `.env` and update the host-side `DATABASE_URL` / `REDIS_URL` to match, for example `55440` and `56390`. The same applies to `BACKEND_PORT` (8000) and `FRONTEND_PORT` (3000). If you change `BACKEND_PORT`, also set `NEXT_PUBLIC_API_BASE_URL` and add the frontend origin to `CORS_ORIGINS` if the frontend port changes. Use `127.0.0.1` rather than `localhost` in those URLs: on Windows, `localhost` tries IPv6 first and adds about 2 s per connection.

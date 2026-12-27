@@ -1,0 +1,30 @@
+# Production override for the always-on server (website on Netlify; see docs/DEPLOY.md).
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Needs Docker Compose v2.24+ for `!override`.
+
+services:
+  db:
+    restart: unless-stopped
+    ports: !override []  # never reachable from outside the server
+
+  redis:
+    restart: unless-stopped
+    ports: !override []
+
+  backend:
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: production
+      # Requests arrive through Netlify's proxy; the client is the first X-Forwarded-For hop.
+      TRUST_PROXY_HEADERS: "true"
+      RATE_LIMIT_ENABLED: "true"
+    # Public on port 8000 so Netlify can reach it. Public market data only, no secrets.
+    ports: !override
+      - "8000:8000"
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  # The website runs on Netlify, not on this server.
+  frontend:
+    profiles: ["local-frontend"]

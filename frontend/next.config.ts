@@ -5,9 +5,15 @@ import type { NextConfig } from "next";
 // folder) must not be mistaken for the workspace root.
 const projectRoot = path.resolve(__dirname);
 
+// Netlify deployment: the browser calls /api/* and /health/* on the site itself and
+// Next.js proxies them to the backend server, so the site stays HTTPS even though the
+// backend has no domain or certificate. Set BACKEND_ORIGIN (e.g. http://203.0.113.7:8000)
+// in Netlify's environment variables and NEXT_PUBLIC_API_BASE_URL to an empty string.
+const backendOrigin = process.env.BACKEND_ORIGIN?.replace(/\/+$/, "");
+
 const nextConfig: NextConfig = {
-  // Self-contained server bundle for the Docker image.
-  output: "standalone",
+  // Self-contained server bundle for the Docker image (Netlify uses its own adapter).
+  output: process.env.NETLIFY ? undefined : "standalone",
   outputFileTracingRoot: projectRoot,
   cacheComponents: true,
   partialPrefetching: true,
@@ -19,6 +25,13 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  async rewrites() {
+    if (!backendOrigin) return [];
+    return [
+      { source: "/api/:path*", destination: `${backendOrigin}/api/:path*` },
+      { source: "/health/:path*", destination: `${backendOrigin}/health/:path*` },
+    ];
   },
 };
 

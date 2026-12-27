@@ -125,6 +125,7 @@ SORTS = {
     "net": lambda r: float(r.net),
     "diff": lambda r: float(r.diff),
     "diff_pct": lambda r: r.diff_pct,
+    "net_pct": lambda r: r.net_pct,
     "edge_risk": lambda r: r.edge_to_risk if r.edge_to_risk is not None else float("-inf"),
     "profit_qty": lambda r: float(r.net_at_qty) if r.net_at_qty is not None else float("-inf"),
     "iv_diff": lambda r: abs(r.iv_diff_pts) if r.iv_diff_pts is not None else float("-inf"),

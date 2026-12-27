@@ -27,6 +27,10 @@ export const GLOSSARY: Record<string, Term> = {
     term: "Net profit per unit",
     short: "Gross gap minus all fees, for 1 unit of the underlying (1 BTC, 1 ETH or 1 XAUT). This is the number that matters.",
   },
+  return_pct: {
+    term: "Return %",
+    short: "Net profit ÷ the price paid for the option you buy × 100. Measures the edge against the premium you put in; the short leg's margin is not included.",
+  },
   max_qty: {
     term: "Max size",
     short: "How much you can trade at these prices: the smaller of the two order-book sizes, rounded to both venues' lot size.",

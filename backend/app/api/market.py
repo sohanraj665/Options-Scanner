@@ -100,7 +100,7 @@ async def cross_scanner(
     expiry: str = "ALL",
     option_type: Literal["ALL", "C", "P"] = "ALL",
     direction: Literal["both", "buy_delta", "sell_delta"] = "both",
-    sort: Literal["net", "diff", "diff_pct", "edge_risk", "profit_qty", "iv_diff"] = "net",
+    sort: Literal["net", "diff", "diff_pct", "net_pct", "edge_risk", "profit_qty", "iv_diff"] = "net",
     min_diff: Decimal = Decimal(0),
     min_diff_pct: float = 0.0,
     min_price: Decimal = Decimal(0),

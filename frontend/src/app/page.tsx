@@ -204,9 +204,11 @@ export default function Dashboard() {
                         </span>
                       </span>
                       <RiskBadge level={riskLevel(r)} />
-                      <span className="w-24 text-right">
+                      <span className="w-28 text-right">
                         <span className={cn("block font-semibold tabular-nums", pnlClass(r.net))}>{signedUsd(r.net)}</span>
-                        <span className="text-muted-foreground block text-[11px]">per unit</span>
+                        <span className="text-muted-foreground block text-[11px]">
+                          per unit · <span className={pnlClass(r.net)}>{pct(r.net_pct, 1, true)}</span>
+                        </span>
                       </span>
                       <ChevronRight className="text-muted-foreground size-4 transition-transform group-hover:translate-x-0.5" aria-hidden />
                     </button>

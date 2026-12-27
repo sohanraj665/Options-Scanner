@@ -63,6 +63,17 @@ async def test_cross_scanner_rows_and_stats(market_client):
     assert "settlement_gap" in row["flags"]
 
 
+async def test_cross_sort_by_return_pct(market_client):
+    r = await market_client.get(
+        "/api/v1/scanner/cross", params={"sort": "net_pct", "net_only": "false", "limit": 50}
+    )
+    assert r.status_code == 200
+    pcts = [x["net_pct"] for x in r.json()["rows"]]
+    assert pcts and pcts == sorted(pcts, reverse=True)
+    row = r.json()["rows"][0]
+    assert row["net_pct"] == pytest.approx(row["net"] / row["buy_price"] * 100)
+
+
 async def test_cross_sell_delta_direction(market_client):
     r = await market_client.get("/api/v1/scanner/cross", params={"direction": "sell_delta", "min_diff": "0.01"})
     rows = {x["key"]: x for x in r.json()["rows"]}

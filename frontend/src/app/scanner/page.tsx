@@ -32,6 +32,7 @@ import { cn } from "@/lib/utils";
 
 const SORTS = [
   { value: "net", label: "Profit per unit" },
+  { value: "net_pct", label: "Highest return %" },
   { value: "profit_qty", label: "Profit at max size" },
   { value: "edge_risk", label: "Safest (edge / risk)" },
   { value: "diff", label: "Gross gap $" },
@@ -331,6 +332,7 @@ function SimpleTable({ rows, selected, onSelect }: TableProps) {
           <th>Option</th>
           <Th term="executable">Trade</Th>
           <Th className="text-right" term="net">Profit / unit</Th>
+          <Th className="text-right" term="return_pct">Return</Th>
           <Th className="text-right" term="max_qty">Max size</Th>
           <Th className="text-right" term="net_at_qty">Profit at max size</Th>
           <Th term="risk_level">Risk</Th>
@@ -366,6 +368,10 @@ function SimpleTable({ rows, selected, onSelect }: TableProps) {
                 <div className="text-muted-foreground text-[11px]">
                   gap {signedUsd(r.diff)} − fees {usd(r.trading_fees + r.settlement_fees)}
                 </div>
+              </td>
+              <td className="text-right">
+                <div className={cn("font-semibold", pnlClass(r.net))}>{pct(r.net_pct, 2, true)}</div>
+                <div className="text-muted-foreground text-[11px]">on {usd(r.buy_price)} paid</div>
               </td>
               <td className="text-right">
                 {qty(r.max_qty)} <span className="text-muted-foreground text-[11px]">{r.asset}</span>
@@ -428,7 +434,7 @@ function DetailedTable({ rows, venueName, selected, onSelect }: TableProps) {
           <th className="text-right">Diff %</th>
           <Th className="text-right" term="fees">Fees</Th>
           <Th className="text-right" term="net">Net</Th>
-          <th className="text-right">Net %</th>
+          <Th className="text-right" term="return_pct">Net % (return)</Th>
           <Th className="text-right" term="max_qty">Max qty</Th>
           <Th className="text-right" term="net_at_qty">Net @ qty</Th>
           <Th className="text-right" term="live_for">Live for</Th>

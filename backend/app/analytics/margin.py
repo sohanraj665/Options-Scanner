@@ -11,6 +11,12 @@ Short-option initial margin follows Bybit's published USDT-options formula
 Factors per asset (Bybit "Factors List"): BTC MM 3% / MaxIM 10% / MinIM 5%,
 ETH 5% / 10% / 5%, XAUT 7.5% / 15% / 10%; liquidation fee rate 0.2%.
 
+CoinSwitch (OBSERVED, not published): selling 1 ETH of an option on CoinSwitch blocked about
+190-195 USDT at ETH ~ 1,547 (user observation, 2026-12-28), i.e. ~12.5% of the index notional,
+far above Bybit's 5% floor for an out-of-the-money option. CoinSwitch ETH legs therefore use
+max(Bybit formula, 12.5% x index) per unit. Other CoinSwitch assets (not observed yet), Shark
+Exchange and CoinDCX keep the Bybit formula.
+
 Delta Exchange India does not publish an option-specific margin formula, so a short leg on
 Delta uses the same rule (ASSUMPTION, labelled in the UI). Deeper out-of-the-money options
 need less margin, which is what both venues' risk engines do.
@@ -67,6 +73,28 @@ def short_margin_per_unit(
     im = max(f.max_im * index - otm, f.min_im * index) + max(price, m)
     mm = max(f.mm * index, f.mm * m) + m + LIQUIDATION_FEE_RATE * index
     return max(im, mm)
+
+
+# Observed venue floors on top of the Bybit formula: (venue, asset) -> fraction of index per unit.
+NOTIONAL_FLOOR: dict[tuple[str, str], Decimal] = {("coinswitch", "ETH"): Decimal("0.125")}
+
+
+def venue_short_margin_per_unit(
+    venue_code: str, underlying: str, option_type: str, strike: Decimal, index: Decimal, price: Decimal,
+    mark: Decimal | None,
+) -> Decimal:
+    """Short margin per unit on a given venue: Bybit's formula, raised to the venue's observed floor."""
+    base = short_margin_per_unit(underlying, option_type, strike, index, price, mark)
+    floor = NOTIONAL_FLOOR.get((venue_code, underlying.upper()))
+    return max(base, floor * index) if floor is not None else base
+
+
+def margin_basis(venue_code: str, underlying: str) -> str:
+    if (venue_code, underlying.upper()) in NOTIONAL_FLOOR:
+        return "max(Bybit options formula, 12.5% x index): observed on CoinSwitch, not published"
+    if venue_code == "delta_india":
+        return "Bybit options formula (assumed; Delta India publishes none)"
+    return "Bybit options formula"
 
 
 def capital_per_unit(premium_paid: Decimal, trading_fees: Decimal, margin: Decimal) -> Decimal:

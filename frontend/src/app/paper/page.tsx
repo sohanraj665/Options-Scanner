@@ -293,7 +293,7 @@ function TradeCard({ t, onClose, busy }: { t: PaperTrade; onClose: () => void; b
             #{t.id} · {t.asset} {num(t.strike)} {t.option_type === "C" ? "Call" : "Put"} · {t.expiry_date}
           </div>
           <div className="text-muted-foreground text-xs">
-            <RouteText t={t} /> · qty {qty(t.qty)} · opened {utcDateTime(t.opened_at)}
+            <RouteText t={t} /> · qty {qty(t.qty)} {t.asset} · opened {utcDateTime(t.opened_at)}
             {t.gap_hours ? ` · legs settle ${num(Math.abs(t.gap_hours), 1)} h apart` : ""}
           </div>
         </div>

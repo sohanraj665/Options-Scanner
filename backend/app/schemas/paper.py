@@ -105,6 +105,7 @@ class SinglePreviewOut(BaseModel):
     venue_name: str | None = None
     data_source: str | None = None
     source_confidence: str | None = None
+    margin_basis: str | None = None  # which short-margin rule applies on this venue
     symbol: str | None = None
     side: str
     qty: Num

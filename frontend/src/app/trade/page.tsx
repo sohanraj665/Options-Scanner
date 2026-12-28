@@ -194,7 +194,8 @@ export default function TradePage() {
                   contractKey={b.key}
                   venue={venues[i].code}
                   venueName={book.venue_name}
-                  defaultQty={book.min_qty}
+                  lotStep={book.lot_step}
+                  asset={b.asset}
                   bestBid={book.stats?.best_bid}
                   bestAsk={book.stats?.best_ask}
                 />

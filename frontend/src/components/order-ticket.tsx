@@ -31,7 +31,8 @@ export function OrderTicket({
   contractKey,
   venue,
   venueName,
-  defaultQty,
+  lotStep,
+  asset,
   bestBid,
   bestAsk,
   onPlaced,
@@ -39,14 +40,22 @@ export function OrderTicket({
   contractKey: string;
   venue: OrderVenue;
   venueName: string;
-  defaultQty: number | null;
+  /** Underlying per contract on this venue (CoinSwitch ETH 0.1, Delta ETH 0.01); null = enter underlying. */
+  lotStep: number | null;
+  asset: string;
   bestBid?: number | null;
   bestAsk?: number | null;
   onPlaced?: () => void;
 }) {
   const account = usePaperAccountId();
   const [side, setSide] = useState<"buy" | "sell">("buy");
-  const [qtyText, setQtyText] = useState(defaultQty ? String(defaultQty) : "");
+  // Quantity is typed in the exchange's own contracts, as in its app; the API takes underlying units.
+  const [contractsText, setContractsText] = useState("1");
+  const wholeContracts = lotStep == null || Number.isInteger(Number(contractsText));
+  const qtyText = lotStep == null ? contractsText : contractsToQty(contractsText, lotStep);
+  const toContracts = (v: number | null | undefined) =>
+    v == null ? null : lotStep ? Math.round((v / lotStep) * 1e6) / 1e6 : v;
+  const unit = lotStep ? "contracts" : asset;
   const [orderType, setOrderType] = useState<OrderType>("market");
   const [priceText, setPriceText] = useState("");
   const touchPrice = side === "buy" ? bestAsk : bestBid;
@@ -131,7 +140,7 @@ export function OrderTicket({
     (orderType === "market" || preview.limit_price === Number(priceText))
       ? preview
       : null;
-  const qtyInvalid = !qtyText || Number(qtyText) <= 0;
+  const qtyInvalid = !qtyText || Number(qtyText) <= 0 || !wholeContracts;
   const pending = p?.fills_now === false;
   const id = `qty-${venue}`;
   return (
@@ -162,18 +171,23 @@ export function OrderTicket({
         />
         <div className="flex flex-col gap-1">
           <label className="field-label" htmlFor={id}>
-            Quantity
+            Quantity ({unit})
           </label>
           <input
             id={id}
             type="number"
-            inputMode="decimal"
-            min={0}
-            step={p?.qty_step ?? "any"}
+            inputMode="numeric"
+            min={lotStep ? 1 : 0}
+            step={lotStep ? 1 : "any"}
             className="control w-28 tabular-nums"
-            value={qtyText}
-            onChange={(e) => setQtyText(e.target.value)}
+            value={contractsText}
+            onChange={(e) => setContractsText(e.target.value)}
           />
+          {lotStep != null && (
+            <span className="text-muted-foreground text-[10px] tabular-nums">
+              = {fmtQty(Number(qtyText) || 0)} {asset} · 1 contract = {fmtQty(lotStep)} {asset}
+            </span>
+          )}
         </div>
         <Segmented
           label="Order type"
@@ -202,8 +216,8 @@ export function OrderTicket({
           </div>
         )}
         <div className="text-muted-foreground pb-1.5 text-[11px] leading-relaxed">
-          step {fmtQty(p?.qty_step ?? preview?.qty_step)} · book can fill {fmtQty(p?.book_max_qty)} · affordable{" "}
-          {fmtQty(p?.max_affordable_qty)}
+          book can fill {fmtQty(toContracts(p?.book_max_qty))} · affordable {fmtQty(toContracts(p?.max_affordable_qty))}{" "}
+          {unit}
           <br />
           available {usdt(p?.available_usdt ?? preview?.available_usdt)}
         </div>
@@ -220,7 +234,7 @@ export function OrderTicket({
       {pending && p && (
         <div className="bg-card mt-3 rounded-md border px-3 py-2 text-xs leading-relaxed">
           <span className="font-semibold">Will wait as a pending order.</span> {venueName}&apos;s book can&apos;t fill{" "}
-          {fmtQty(p.qty)} at {side === "buy" ? "or below" : "or above"} {num(p.limit_price, 4)} right now (best{" "}
+          {fmtQty(p.qty)} {asset} at {side === "buy" ? "or below" : "or above"} {num(p.limit_price, 4)} right now (best{" "}
           {side === "buy" ? "ask" : "bid"} {num(touchPrice)}). {usdt(p.reserved_usdt)} is set aside from your wallet
           until it fills or you cancel it. When the market reaches your price it fills at exactly{" "}
           {num(p.limit_price, 4)} with the maker fee. Pending orders are on the{" "}
@@ -231,6 +245,11 @@ export function OrderTicket({
         </div>
       )}
 
+      {!wholeContracts && (
+        <p role="alert" className="text-loss mt-2 text-xs">
+          Enter a whole number of contracts (1 contract = {fmtQty(lotStep)} {asset}).
+        </p>
+      )}
       {(previewError || p?.error) && (
         <p role="alert" className="text-loss mt-2 text-xs">
           {previewError ?? p?.error}
@@ -254,7 +273,7 @@ export function OrderTicket({
             <Mini label="Slippage" value={`${num(p.slippage_usd, (p.slippage_usd ?? 0) < 1 ? 4 : 2)} USDT`} sub={`${num(p.slippage_unit, 4)} per unit vs best`} />
             <Mini label="Fee (incl. GST)" value={`${num(p.entry.fee_usd, p.entry.fee_usd < 1 ? 4 : 2)} USDT`} />
             <Mini label="Cash now" value={signedUsdt(p.entry.cash_usd)} cls={pnlClass(p.entry.cash_usd)} sub={side === "buy" ? "premium paid + fee" : "premium received − fee"} />
-            <Mini label="Margin blocked" value={p.margin_usdt ? usdt(p.margin_usdt) : "—"} sub={side === "sell" ? "short-option formula" : "none for a long"} />
+            <Mini label="Margin blocked" value={p.margin_usdt ? usdt(p.margin_usdt) : "—"} sub={side === "sell" ? (p.margin_basis ?? "short-option formula") : "none for a long"} />
             <Mini label="Capital needed" value={usdt(p.required_usdt)} />
             <Mini
               label="If held to expiry"
@@ -281,6 +300,15 @@ export function OrderTicket({
       )}
     </section>
   );
+}
+
+/** contracts x lot step as an exact decimal string (avoids 3 x 0.1 = 0.30000000000000004). */
+function contractsToQty(contracts: string, lotStep: number): string {
+  const n = Number(contracts);
+  if (!contracts || !Number.isFinite(n)) return "";
+  const decimals = (String(lotStep).split(".")[1] ?? "").length;
+  const fixed = (n * lotStep).toFixed(decimals);
+  return decimals > 0 ? fixed.replace(/\.?0+$/, "") : fixed;
 }
 
 function Mini({ label, value, sub, cls }: { label: string; value: string; sub?: string; cls?: string }) {

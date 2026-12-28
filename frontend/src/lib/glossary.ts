@@ -138,7 +138,7 @@ export const GLOSSARY: Record<string, Term> = {
   },
   margin: {
     term: "Margin",
-    short: "Money blocked while you hold a short (sold) option. We use Bybit's published options formula: about 10% of the index (5% minimum) for BTC/ETH, 15%/10% for XAUT, reduced for out-of-the-money options, plus the option price. Delta India publishes no formula, so the same rule is assumed there.",
+    short: "Money blocked while you hold a short (sold) option. We use Bybit's published options formula: about 10% of the index (5% minimum) for BTC/ETH, 15%/10% for XAUT, reduced for out-of-the-money options, plus the option price. Delta India publishes no formula, so the same rule is assumed there. CoinSwitch ETH: at least 12.5% of the index, as observed in the CoinSwitch app (1 ETH short ≈ 190–195 USDT), not published.",
   },
 };
 

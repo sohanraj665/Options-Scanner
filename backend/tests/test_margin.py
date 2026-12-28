@@ -57,3 +57,19 @@ def test_days_and_simple_annualisation():
     assert mg.annualized_pct(2.0, D("36.5")) == pytest.approx(20.0)
     assert mg.annualized_pct(2.0, D("0.03")) is None  # under one hour left
     assert mg.annualized_pct(None, D("10")) is None
+
+
+def test_coinswitch_floor_matches_observed_margin():
+    # observed: 1 ETH short on CoinSwitch blocks ~190-195 USDT at ETH 1547; OTM Bybit formula gives 83.444
+    otm = mg.venue_short_margin_per_unit("coinswitch", "ETH", "P", D("1300"), D("1547"), D("3"), D("3"))
+    assert otm == D("193.375")
+    shark = mg.venue_short_margin_per_unit("shark_exchange", "ETH", "P", D("1300"), D("1547"), D("3"), D("3"))
+    assert shark == D("83.444")
+    # deep ITM: the Bybit formula is already above the floor
+    itm = mg.venue_short_margin_per_unit("coinswitch", "ETH", "P", D("1800"), D("1547"), D("260"), D("258"))
+    assert itm == mg.short_margin_per_unit("ETH", "P", D("1800"), D("1547"), D("260"), D("258")) == D("414.7")
+
+
+def test_coinswitch_floor_is_eth_only():
+    btc = mg.venue_short_margin_per_unit("coinswitch", "BTC", "P", D("38000"), D("47000"), D("615"), D("615"))
+    assert btc == mg.short_margin_per_unit("BTC", "P", D("38000"), D("47000"), D("615"), D("615"))

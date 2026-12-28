@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.analytics import paper as pm
 from app.analytics.cross import Direction
 from app.analytics.fees import get_fee_profile
-from app.analytics.margin import annualized_pct, days_between
+from app.analytics.margin import annualized_pct, days_between, margin_basis
 from app.analytics.options import OptionQuote
 from app.core.logging import get_logger
 from app.core.timeutil import utc_now
@@ -55,7 +55,9 @@ FORMULAS = {
     "wallet": "the wallet is in USDT; Delta India's USD cash flows are booked 1:1 (ASSUMPTION: 1 USD = 1 USDT)",
     "margin": "short-leg margin per unit = max(max(MaxIM x index - OTM amount, MinIM x index) + max(price, mark), "
     "MM x index + mark + 0.2% x index) - Bybit's published formula (BTC 10%/5%, ETH 10%/5%, XAUT 15%/10%); "
-    "Delta India publishes none, so the same rule is used there (ASSUMPTION); released when the leg closes",
+    "Delta India publishes none, so the same rule is used there (ASSUMPTION); CoinSwitch ETH uses "
+    "max(that, 12.5% x index), observed in the CoinSwitch app (1 ETH short ~ 190-195 USDT), not published; "
+    "released when the leg closes",
     "required": "to open: available = cash - blocked margin - reserved for pending limit orders must cover "
     "premium paid + all entry fees + new margin",
     "equity": "equity = cash + value of open legs if closed now (executable price, after fees)",
@@ -372,6 +374,7 @@ class PaperService:
             base.qty_step, base.min_qty, base.symbol = q.lot_step, q.min_qty, q.symbol
             base.venue_name, base.data_source = venue.display_name, q.source.value
             base.source_confidence = venue.source_confidence.value
+            base.margin_basis = margin_basis(venue.code, q.underlying)
             base.settles_at, base.days_to_settle = q.expiry, float(days_between(now, q.expiry))
             plan = await self._single_plan(req, now)
         except pm.NotMarketable as exc:
@@ -691,7 +694,8 @@ class PaperService:
         notes = [
             "Simulated fills at the best bid/ask of the latest scan; real orders can slip or be rejected.",
             "Short-leg margin uses Bybit's published options formula; Delta India publishes none, so the "
-            "same rule is assumed there. Real apps may ask for more or less.",
+            "same rule is assumed there. CoinSwitch ETH uses at least 12.5% of the index, as observed in the "
+            "CoinSwitch app (1 ETH short ~ 190-195 USDT). Real apps may ask for more or less.",
             "Bybit-backed venues are shown with Bybit's order book; their own apps may add markups.",
             "Bybit-backed settlement is estimated from stored Bybit index samples (30-minute average).",
             "The wallet is in USDT; Delta India's USD amounts are counted 1:1 (no USD/USDT conversion cost).",

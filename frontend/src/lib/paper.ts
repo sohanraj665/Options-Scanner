@@ -71,6 +71,7 @@ export type SinglePreview = {
   venue_name: string | null;
   data_source: string | null;
   source_confidence: string | null;
+  margin_basis: string | null;
   symbol: string | null;
   side: "buy" | "sell";
   qty: number;

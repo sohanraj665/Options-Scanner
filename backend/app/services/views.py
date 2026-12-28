@@ -16,7 +16,7 @@ from app.analytics.margin import (
     capital_per_unit,
     days_between,
     return_on_capital_pct,
-    short_margin_per_unit,
+    venue_short_margin_per_unit,
 )
 from app.analytics.options import OptionQuote
 from app.analytics.persistence import Episode, PersistenceStats, episode_key
@@ -91,8 +91,9 @@ def cross_row(ctx: VenueContext, pair: CrossPair, direction: Direction, now: dat
     iv_d, iv_v = _iv_mid(pair.delta), _iv_mid(pair.other)
     risk = pair.gap_risk_1sigma
     sq = sell.quote
-    margin = short_margin_per_unit(
-        sq.underlying, sq.option_type, sq.strike, sq.index or sq.forward or sq.strike, sell.price, sq.mark,
+    margin = venue_short_margin_per_unit(
+        ctx.profile_for(sq.source).venue_code, sq.underlying, sq.option_type, sq.strike,
+        sq.index or sq.forward or sq.strike, sell.price, sq.mark,
     )
     capital = capital_per_unit(buy.price, ev.trading_fees, margin)
     roc = return_on_capital_pct(ev.net, capital)

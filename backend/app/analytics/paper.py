@@ -35,7 +35,7 @@ from app.adapters.base import OrderBook
 from app.analytics import orderbook as ob
 from app.analytics.cross import CrossPair, Direction
 from app.analytics.fees import FeeProfile, maker_fee, settlement_fee, trading_fee
-from app.analytics.margin import annualized_pct, days_between, short_margin_per_unit
+from app.analytics.margin import annualized_pct, days_between, venue_short_margin_per_unit
 from app.analytics.options import OptionQuote
 from app.analytics.pricing import Evaluation, ProfileFor, decimal_lcm, evaluate, floor_to_step
 from app.venues.registry import DataSource
@@ -172,10 +172,10 @@ def settle_fill(
     return _fill(gross, fee, v, qty, index)
 
 
-def short_margin_usd(q: OptionQuote, price: Decimal, qty: Decimal) -> Decimal:
-    """Margin blocked for selling qty of q at price (exchange formula, app.analytics.margin)."""
+def short_margin_usd(q: OptionQuote, price: Decimal, qty: Decimal, venue_code: str) -> Decimal:
+    """Margin blocked for selling qty of q at price on a venue (app.analytics.margin)."""
     idx = q.index or q.forward or q.strike
-    return short_margin_per_unit(q.underlying, q.option_type, q.strike, idx, price, q.mark) * qty
+    return venue_short_margin_per_unit(venue_code, q.underlying, q.option_type, q.strike, idx, price, q.mark) * qty
 
 
 def _delivery_rate(q: OptionQuote) -> Decimal | None:
@@ -236,7 +236,7 @@ def plan_open(
         prof = profile_for(q.source)
         side: Side = "long" if leg.side == "buy" else "short"
         entry = entry_fill(q, side, qty, prof)
-        m_usd = short_margin_usd(q, entry.price, qty) if side == "short" else ZERO
+        m_usd = short_margin_usd(q, entry.price, qty, prof.venue_code) if side == "short" else ZERO
         fwd = q.forward or q.index or q.strike
         settle_est = settle_fill(side, qty, q.intrinsic_at(fwd), fwd, q.is_daily, prof, _delivery_rate(q))
         plans.append(LegPlan(
@@ -381,7 +381,7 @@ def plan_single(
     assert w.vwap is not None
     price = limit if resting and limit is not None else w.vwap
     entry = entry_fill(q, side, qty, prof, price=price, maker=resting)
-    margin = short_margin_usd(q, price, qty) if side == "short" else ZERO
+    margin = short_margin_usd(q, price, qty, prof.venue_code) if side == "short" else ZERO
     fwd = q.forward or q.index or q.strike
     settle_est = settle_fill(side, qty, q.intrinsic_at(fwd), fwd, q.is_daily, prof, _delivery_rate(q))
     required = required_capital([(entry.cash_usd, entry.fee_usd, margin)])
@@ -412,7 +412,7 @@ def limit_reserve(q: OptionQuote, order: str, qty: Decimal, limit: Decimal, prof
     """
     side: Side = "long" if order == "buy" else "short"
     entry = entry_fill(q, side, qty, prof, price=limit)
-    margin = short_margin_usd(q, limit, qty) if side == "short" else ZERO
+    margin = short_margin_usd(q, limit, qty, prof.venue_code) if side == "short" else ZERO
     return required_capital([(entry.cash_usd, entry.fee_usd, margin)])
 
 

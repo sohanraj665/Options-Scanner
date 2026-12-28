@@ -57,6 +57,42 @@ export type Preview = {
   warnings: string[];
 };
 
+/** Single-leg order on one venue, priced against its live order book. */
+export type OrderVenue = "delta_india" | "coinswitch" | "shark_exchange" | "coindcx";
+export type SinglePreview = {
+  key: string;
+  venue_code: OrderVenue;
+  venue_name: string | null;
+  data_source: string | null;
+  source_confidence: string | null;
+  symbol: string | null;
+  side: "buy" | "sell";
+  qty: number;
+  ok: boolean;
+  error: string | null;
+  qty_step: number | null;
+  min_qty: number | null;
+  book_max_qty: number | null;
+  max_affordable_qty: number | null;
+  book_time: string | null;
+  best_price: number | null;
+  avg_price: number | null;
+  worst_price: number | null;
+  levels_used: number | null;
+  slippage_unit: number | null;
+  slippage_usd: number | null;
+  entry: Fill | null;
+  margin_usdt: number | null;
+  required_usdt: number | null;
+  available_usdt: number | null;
+  expected_usdt: number | null;
+  expected_return_pct: number | null;
+  expected_annualized_pct: number | null;
+  settles_at: string | null;
+  days_to_settle: number | null;
+  warnings: string[];
+};
+
 export type PaperLeg = {
   id: number;
   venue_code: string;
@@ -98,8 +134,9 @@ export type PaperTrade = {
   qty: number;
   buy_on: string;
   sell_on: string;
-  expected_net_unit: number;
-  expected_net_usd: number;
+  kind: "pair" | "single";
+  expected_net_unit: number | null;
+  expected_net_usd: number | null;
   expected_usdt: number;
   gap_hours: number;
   gap_risk_1sigma: number | null;
@@ -128,6 +165,7 @@ export type PaperStats = {
   capital_closed_usdt: number;
   return_on_capital_pct: number | null;
   expected_usd_closed: number;
+  realized_pairs_usdt: number;
   unrealized_usdt: number;
   fees_usd: number;
 };

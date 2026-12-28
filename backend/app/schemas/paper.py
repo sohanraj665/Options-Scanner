@@ -29,6 +29,49 @@ class OpenTradeIn(BaseModel):
     qty: Decimal = Field(gt=0)
 
 
+class SingleOrderIn(BaseModel):
+    """Buy or sell one option on one venue (market order against the live order book)."""
+
+    key: str = Field(max_length=64, pattern=r"^(BTC|ETH|XAUT)\|\d{4}-\d{2}-\d{2}\|[0-9.]+\|[CP]$")
+    venue: Literal["delta_india", "coinswitch", "shark_exchange", "coindcx"]
+    side: Literal["buy", "sell"]
+    qty: Decimal = Field(gt=0)
+
+
+class SinglePreviewOut(BaseModel):
+    key: str
+    venue_code: str
+    venue_name: str | None = None
+    data_source: str | None = None
+    source_confidence: str | None = None
+    symbol: str | None = None
+    side: str
+    qty: Num
+    ok: bool
+    error: str | None = None
+    qty_step: OptNum = None
+    min_qty: OptNum = None
+    book_max_qty: OptNum = None  # what the shown book depth can fill
+    max_affordable_qty: OptNum = None
+    book_time: datetime | None = None
+    best_price: OptNum = None
+    avg_price: OptNum = None  # volume-weighted over the levels consumed
+    worst_price: OptNum = None
+    levels_used: int | None = None
+    slippage_unit: OptNum = None  # |avg - best| per unit
+    slippage_usd: OptNum = None  # x qty
+    entry: FillOut | None = None
+    margin_usdt: OptNum = None
+    required_usdt: OptNum = None
+    available_usdt: OptNum = None
+    expected_usdt: OptNum = None
+    expected_return_pct: float | None = None
+    expected_annualized_pct: float | None = None
+    settles_at: datetime | None = None
+    days_to_settle: float | None = None
+    warnings: list[str] = []
+
+
 class PreviewLegOut(BaseModel):
     venue_code: str
     venue_name: str
@@ -98,6 +141,7 @@ class PaperTradeOut(BaseModel):
     opened_at: datetime
     closed_at: datetime | None
     status: Literal["open", "closed"]
+    kind: Literal["pair", "single"]
     close_reason: str | None
     venue_code: str
     venue_name: str
@@ -110,8 +154,8 @@ class PaperTradeOut(BaseModel):
     qty: Num
     buy_on: str
     sell_on: str
-    expected_net_unit: Num
-    expected_net_usd: Num
+    expected_net_unit: OptNum  # pairs only: what the scanner promised
+    expected_net_usd: OptNum
     expected_usdt: Num  # held to expiry: entry + estimated settlement
     gap_hours: float
     gap_risk_1sigma: float | None
@@ -139,7 +183,8 @@ class PaperStatsOut(BaseModel):
     realized_usdt: Num
     capital_closed_usdt: Num  # capital the closed trades tied up
     return_on_capital_pct: float | None  # realized_usdt / capital_closed_usdt x 100
-    expected_usd_closed: Num  # what the scanner promised for the closed trades
+    expected_usd_closed: Num  # what the scanner promised for the closed pair trades
+    realized_pairs_usdt: Num  # realised P&L of the closed pair trades (for "edge captured")
     unrealized_usdt: Num
     fees_usd: Num
 

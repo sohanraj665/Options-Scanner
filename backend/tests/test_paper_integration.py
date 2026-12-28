@@ -147,3 +147,63 @@ async def test_auto_settlement_each_leg_at_its_own_expiry(svc, monkeypatch):
     assert t.pnl_usdt == sum((lg.entry_cash_usd + lg.exit_cash_usd for lg in t.legs), D(0))
     assert view.margin_usdt == 0
     assert await svc.settle_due() == 0  # idempotent
+
+
+class _FakeBooks:
+    """Live books for single-leg orders: one level per side at the snapshot's bid/ask."""
+
+    def __init__(self, snap):
+        from app.adapters.base import OrderBook, OrderBookLevel
+
+        self._books = {
+            (q.source.value, q.symbol): OrderBook(
+                data_source=q.source, source_symbol=q.symbol, time=NOW,
+                bids=[OrderBookLevel(price=q.bid, size=D("1"))], asks=[OrderBookLevel(price=q.ask, size=D("1"))],
+            )
+            for q in snap.quotes
+        }
+
+    async def book(self, source, symbol, max_age_s=None):
+        return self._books[(source, symbol)]
+
+    def cached_at(self, source, symbol):
+        return NOW
+
+
+async def test_single_leg_orders_on_two_venues(svc):
+    from app.schemas.paper import SingleOrderIn
+
+    svc.books = _FakeBooks(svc.ingestion.snapshot)
+    acc = await svc.create_account()
+    sell_cs = SingleOrderIn(key=KEY, venue="coinswitch", side="sell", qty=D("0.25"))
+    pv = await svc.preview_single(acc, sell_cs)
+    # CoinSwitch short at 615: cash 151.39295 after fee 2.35705; Bybit IM 2965/unit x 0.25 = 741.25
+    assert pv.ok and pv.avg_price == D("615") and pv.levels_used == 1
+    assert pv.entry.cash_usd == D("151.39295") and pv.margin_usdt == D("741.25")
+    assert pv.required_usdt == D("743.60705") and pv.venue_name == "CoinSwitch" and pv.data_source == "bybit"
+    t_short = await svc.open_single(acc, sell_cs)
+
+    buy_delta = SingleOrderIn(key=KEY, venue="delta_india", side="buy", qty=D("0.25"))
+    t_long = await svc.open_single(acc, buy_delta)  # Delta long at 537: cash -135.6365
+
+    view = await svc.account_view(acc)
+    assert {t.id: t.kind for t in view.open_trades} == {t_short: "single", t_long: "single"}
+    assert view.cash_usdt == D("5000") + D("151.39295") - D("135.6365")
+    assert view.margin_usdt == D("741.25")
+    short_out = next(t for t in view.open_trades if t.id == t_short)
+    assert short_out.venue_name == "CoinSwitch" and short_out.expected_net_usd is None
+    assert short_out.capital_usdt == D("743.60705")
+
+    await svc.close_trade(acc, t_short)  # buys back at the ask (620)
+    view = await svc.account_view(acc)
+    assert view.margin_usdt == 0 and [t.id for t in view.open_trades] == [t_long]
+    closed = view.closed_trades[0]
+    assert closed.kind == "single" and closed.close_reason == "manual"
+    exit_leg = closed.legs[0]
+    assert exit_leg.exit_price == D("620")
+    assert closed.pnl_usdt == D("151.39295") + exit_leg.exit_cash_usd
+    # pair-only "edge captured" inputs ignore single trades
+    assert view.stats.expected_usd_closed == 0 and view.stats.realized_pairs_usdt == 0
+
+    bad = await svc.preview_single(acc, SingleOrderIn(key=KEY, venue="delta_india", side="buy", qty=D("2")))
+    assert not bad.ok and "only has 1" in (bad.error or "")

@@ -68,6 +68,8 @@ class Settings(BaseSettings):
     # 30 min of index prices before each expiry.
     snapshot_retention_hours: float = Field(0.0, ge=0.0)
     stale_quote_seconds: float = 60.0
+    # Live order books are fetched on demand and shared between viewers for this long.
+    orderbook_cache_seconds: float = 1.5
 
     # Paper trading (simulated only - no orders ever leave the platform).
     paper_enabled: bool = True

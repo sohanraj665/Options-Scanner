@@ -1,7 +1,11 @@
 """Paper trading maths (pure, Decimal). Simulated fills only - nothing is ever sent to a venue.
 
-A paper trade is one Cross Scanner pair in one direction: a long leg (bought at the ask) and a
-short leg (sold at the bid) of the same option on two venues, same quantity.
+A paper trade is either
+  - a Cross Scanner pair in one direction: a long leg (bought at the ask) and a short leg (sold
+    at the bid) of the same option on two venues, same quantity, filled at the top of the book; or
+  - a single leg on one venue (buy or sell one option), filled by walking that venue's live order
+    book: the price is the volume-weighted average over the levels the order consumes
+    (app.analytics.orderbook.walk). Closing a single leg walks the opposite side the same way.
 
 The wallet is in USDT. Delta India quotes and settles options in USD and Bybit in USDT; both
 are booked 1:1 into the USDT wallet (ASSUMPTION: 1 USD = 1 USDT, no conversion fee).
@@ -27,6 +31,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import ROUND_FLOOR, Decimal
 
+from app.adapters.base import OrderBook
+from app.analytics import orderbook as ob
 from app.analytics.cross import CrossPair, Direction
 from app.analytics.fees import FeeProfile, settlement_fee, trading_fee
 from app.analytics.margin import annualized_pct, days_between, short_margin_per_unit
@@ -97,8 +103,10 @@ def fee_index(q: OptionQuote) -> Decimal:
     return q.index or q.forward or q.strike
 
 
-def entry_fill(q: OptionQuote, side: Side, qty: Decimal, prof: FeeProfile) -> Fill:
-    price = q.ask if side == "long" else q.bid
+def entry_fill(q: OptionQuote, side: Side, qty: Decimal, prof: FeeProfile, price: Decimal | None = None) -> Fill:
+    """Open a leg: a long buys (at the ask, or `price`), a short sells (at the bid, or `price`)."""
+    if price is None:
+        price = q.ask if side == "long" else q.bid
     if price is None:
         raise PaperError(f"no {'ask' if side == 'long' else 'bid'} for {q.symbol}")
     idx = fee_index(q)
@@ -107,9 +115,10 @@ def entry_fill(q: OptionQuote, side: Side, qty: Decimal, prof: FeeProfile) -> Fi
     return _fill(gross, fee, price, qty, idx)
 
 
-def exit_fill(q: OptionQuote, side: Side, qty: Decimal, prof: FeeProfile) -> Fill:
-    """Close an open leg now: a long sells at the bid, a short buys back at the ask."""
-    price = q.bid if side == "long" else q.ask
+def exit_fill(q: OptionQuote, side: Side, qty: Decimal, prof: FeeProfile, price: Decimal | None = None) -> Fill:
+    """Close an open leg now: a long sells at the bid, a short buys back at the ask (or `price`)."""
+    if price is None:
+        price = q.bid if side == "long" else q.ask
     if price is None:
         raise PaperError(f"no {'bid' if side == 'long' else 'ask'} to close {q.symbol}")
     idx = fee_index(q)
@@ -282,6 +291,104 @@ def check_affordable(plan: OpenPlan, available: Decimal) -> None:
             f"needs {plan.required_usdt:,.2f} USDT (premium + fees + margin) but only "
             f"{available:,.2f} USDT is available"
         )
+
+
+# ------------------------------------------------------------------ single leg (order book fills)
+@dataclass(frozen=True, slots=True)
+class SinglePlan:
+    venue_code: str
+    venue_name: str
+    quote: OptionQuote
+    side: Side  # long (buy) | short (sell)
+    qty: Decimal
+    qty_step: Decimal
+    min_qty: Decimal
+    book_max_qty: Decimal  # what the book's shown depth can fill, floored to the lot step
+    walk: ob.Walk
+    entry: Fill
+    margin_usd: Decimal
+    settle_est: Fill
+    required_usdt: Decimal
+    expected_usdt: Decimal
+    settles_at: datetime
+    days_to_settle: Decimal
+    expected_return_pct: float | None
+    expected_annualized_pct: float | None
+    warnings: list[str] = field(default_factory=list)
+
+
+def check_qty(qty: Decimal, step: Decimal, min_qty: Decimal) -> None:
+    if qty <= 0:
+        raise PaperError("quantity must be positive")
+    if qty < min_qty:
+        raise PaperError(f"minimum quantity is {min_qty.normalize():f}")
+    if (qty / step) != (qty / step).to_integral_value():
+        raise PaperError(f"quantity must be a multiple of {step.normalize():f} (lot step)")
+
+
+def book_fill(book: OrderBook, order: str, qty: Decimal) -> ob.Walk:
+    """Walk the book for a market order ("buy" takes asks, "sell" takes bids); must fill fully."""
+    w = ob.walk(book.bids, book.asks, order, qty)
+    if w.vwap is None:
+        raise PaperError(f"no {'sell' if order == 'buy' else 'buy'} orders in the book right now")
+    if not w.complete:
+        raise PaperError(
+            f"the order book only has {w.filled.normalize():f} available on that side right now"
+        )
+    return w
+
+
+def plan_single(
+    q: OptionQuote, order: str, qty: Decimal, prof: FeeProfile, venue_code: str, venue_name: str,
+    book: OrderBook, now: datetime,
+) -> SinglePlan:
+    """Buy or sell one option on one venue at the live order book's volume-weighted price."""
+    if order not in ("buy", "sell"):
+        raise PaperError("order side must be buy or sell")
+    check_qty(qty, q.lot_step, q.min_qty)
+    side: Side = "long" if order == "buy" else "short"
+    depth = ob.walk(book.bids, book.asks, order, Decimal("1e12")).filled
+    w = book_fill(book, order, qty)
+    assert w.vwap is not None
+    entry = entry_fill(q, side, qty, prof, price=w.vwap)
+    margin = short_margin_usd(q, w.vwap, qty) if side == "short" else ZERO
+    fwd = q.forward or q.index or q.strike
+    settle_est = settle_fill(side, qty, q.intrinsic_at(fwd), fwd, q.is_daily, prof, _delivery_rate(q))
+    required = required_capital([(entry.cash_usd, entry.fee_usd, margin)])
+    expected = entry.cash_usd + settle_est.cash_usd
+    days = days_between(now, q.expiry)
+    exp_ret = return_pct(expected, required)
+    warnings = []
+    if w.levels_used > 1:
+        warnings.append(
+            f"Fills across {w.levels_used} price levels: average {w.vwap:.4f} vs best "
+            f"{w.best if w.best is not None else '-'} (slippage)."
+        )
+    if side == "short":
+        warnings.append("A short option can lose more than the premium received if the price moves against it.")
+    return SinglePlan(
+        venue_code=venue_code, venue_name=venue_name, quote=q, side=side, qty=qty, qty_step=q.lot_step,
+        min_qty=q.min_qty, book_max_qty=floor_to_step(depth, q.lot_step), walk=w, entry=entry,
+        margin_usd=margin, settle_est=settle_est, required_usdt=required, expected_usdt=expected,
+        settles_at=q.expiry, days_to_settle=days, expected_return_pct=exp_ret,
+        expected_annualized_pct=annualized_pct(exp_ret, days), warnings=warnings,
+    )
+
+
+def single_max_affordable(plan: SinglePlan, available: Decimal) -> Decimal:
+    """Largest lot multiple the balance covers, at this plan's average price (linear estimate)."""
+    per_step = plan.required_usdt / plan.qty * plan.qty_step
+    if per_step <= 0:
+        return ZERO
+    steps = (available / per_step).to_integral_value(rounding=ROUND_FLOOR)
+    return min(max(steps, ZERO) * plan.qty_step, plan.book_max_qty)
+
+
+def exit_from_book(q: OptionQuote, side: Side, qty: Decimal, prof: FeeProfile, book: OrderBook) -> Fill:
+    """Close a leg against the live book: a long sells into the bids, a short buys the asks."""
+    w = book_fill(book, "sell" if side == "long" else "buy", qty)
+    assert w.vwap is not None
+    return exit_fill(q, side, qty, prof, price=w.vwap)
 
 
 # ------------------------------------------------------------------ settlement price estimate

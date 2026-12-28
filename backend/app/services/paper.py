@@ -29,6 +29,8 @@ from app.core.logging import get_logger
 from app.core.timeutil import utc_now
 from app.models.paper import PaperAccount, PaperLeg, PaperTrade
 from app.schemas import paper as ps
+from app.services.book_views import contract_quotes, venue_for_source
+from app.services.orderbook import BookUnavailable, OrderBookService
 from app.services.views import VenueContext
 from app.venues.registry import DataSource, get_venue
 
@@ -60,6 +62,9 @@ FORMULAS = {
     "+ short-leg margin (the USDT the trade tied up)",
     "annualized": "annualised % = expected return % x 365 / days from opening to the last leg's settlement "
     "(simple, not compounded)",
+    "single_fill": "single-leg order: market order against that venue's live order book; price = volume-weighted "
+    "average of the levels it consumes (buy takes asks from the lowest, sell takes bids from the highest); "
+    "closing walks the opposite side",
 }
 
 
@@ -75,9 +80,11 @@ class PaperService:
         starting_usdt: Decimal,
         stale_s: float,
         settle_check_s: float = 60.0,
+        books: OrderBookService | None = None,  # live order books for single-leg orders
     ):
         self.sessionmaker = sessionmaker
         self.ingestion = ingestion
+        self.books = books
         self.starting_usdt = starting_usdt
         self.stale_s = stale_s
         self.settle_check_s = settle_check_s
@@ -223,7 +230,8 @@ class PaperService:
             available = acc.cash_usdt - await self._blocked_margin(session, account_id)
             pm.check_affordable(plan, available)
             trade = PaperTrade(
-                account_id=account_id, opened_at=now, status="open", venue_code=req.venue, pair_key=pair.key,
+                account_id=account_id, opened_at=now, status="open", kind="pair", venue_code=req.venue,
+                pair_key=pair.key,
                 direction=req.direction, asset=pair.underlying,
                 expiry_date=datetime.fromisoformat(pair.expiry_date).date(), strike=pair.strike,
                 option_type=pair.option_type, qty=plan.qty, expected_gross_unit=plan.evaluation.gross,
@@ -252,6 +260,7 @@ class PaperService:
     async def close_trade(self, account_id: str, trade_id: int) -> None:
         now = utc_now()
         snap = self._snapshot()
+        books = await self._exit_books(account_id, trade_id)
         async with self.sessionmaker() as session, session.begin():
             acc = await self._lock_account(session, account_id)
             trade = await session.get(PaperTrade, trade_id, with_for_update=True)
@@ -268,12 +277,135 @@ class PaperService:
                 if blocker:
                     raise pm.PaperError(blocker)
                 q = snap.quotes_by_symbol[(leg.source, leg.symbol)]
-                fills.append((leg, pm.exit_fill(q, leg.side, leg.qty, get_fee_profile(leg.venue_code))))
+                prof = get_fee_profile(leg.venue_code)
+                if trade.kind == "single":
+                    book = books.get((leg.source, leg.symbol))
+                    if book is None:
+                        raise pm.PaperError(f"order book for {leg.symbol} is unavailable right now")
+                    fills.append((leg, pm.exit_from_book(q, leg.side, leg.qty, prof, book)))
+                else:
+                    fills.append((leg, pm.exit_fill(q, leg.side, leg.qty, prof)))
             for leg, f in fills:
                 _apply_exit(leg, f, now, "closed", None)
                 acc.cash_usdt += f.cash_usd
             _finalize(trade, legs.get(trade.id, []))
         log.info("paper_trade_closed", trade_id=trade_id)
+
+    async def _exit_books(self, account_id: str, trade_id: int) -> dict:
+        """Live books for the open legs of a single-leg trade (fetched before the DB transaction)."""
+        async with self.sessionmaker() as session:
+            trade = await session.get(PaperTrade, trade_id)
+            if trade is None or trade.account_id != account_id:
+                raise PaperNotFound(str(trade_id))
+            if trade.kind != "single":
+                return {}
+            legs = (await _legs(session, [trade.id])).get(trade.id, [])
+        out = {}
+        for leg in legs:
+            if leg.status == "open":
+                out[(leg.source, leg.symbol)] = await self._book(leg.source, leg.symbol)
+        return out
+
+    async def _book(self, source: str, symbol: str):
+        if self.books is None:
+            raise pm.PaperError("live order books are not available")
+        try:
+            return await self.books.book(source, symbol)
+        except BookUnavailable as exc:
+            raise pm.PaperError(str(exc)) from exc
+
+    # ---- single-leg orders -----------------------------------------------------
+    async def _single_plan(self, req: ps.SingleOrderIn, now: datetime) -> pm.SinglePlan:
+        source = DataSource.DELTA_INDIA if req.venue == "delta_india" else DataSource.BYBIT
+        venue = venue_for_source(source, req.venue)
+        asset = req.key.split("|", 1)[0]
+        if asset not in venue.option_underlyings:
+            raise pm.PaperError(f"{venue.display_name} does not list {asset} options")
+        q = contract_quotes(self._snapshot(), req.key).get(source)
+        if q is None:
+            raise pm.PaperError(f"{venue.display_name} does not list this contract")
+        if q.expiry <= now:
+            raise pm.PaperError("this contract has expired")
+        book = await self._book(source.value, q.symbol)
+        return pm.plan_single(q, req.side, req.qty, get_fee_profile(venue.code), venue.code,
+                              venue.display_name, book, now)
+
+    async def preview_single(self, account_id: str, req: ps.SingleOrderIn) -> ps.SinglePreviewOut:
+        now = utc_now()
+        base = ps.SinglePreviewOut(key=req.key, venue_code=req.venue, side=req.side, qty=req.qty, ok=False)
+        async with self.sessionmaker() as session:
+            acc = await session.get(PaperAccount, account_id)
+            if acc is None:
+                raise PaperNotFound(account_id)
+            available = acc.cash_usdt - await self._blocked_margin(session, account_id)
+        base.available_usdt = available
+        try:
+            plan = await self._single_plan(req, now)
+        except pm.PaperError as exc:
+            base.error = str(exc)
+            q = None
+            try:
+                source = DataSource.DELTA_INDIA if req.venue == "delta_india" else DataSource.BYBIT
+                q = contract_quotes(self._snapshot(), req.key).get(source)
+            except pm.PaperError:
+                pass
+            if q is not None:
+                base.qty_step, base.min_qty, base.symbol = q.lot_step, q.min_qty, q.symbol
+            return base
+        q, w = plan.quote, plan.walk
+        venue = get_venue(plan.venue_code)
+        error = None
+        if plan.required_usdt > available:
+            error = (f"needs {plan.required_usdt:,.2f} USDT (premium + fees + margin) but only "
+                     f"{available:,.2f} USDT is available")
+        return base.model_copy(update=dict(
+            ok=error is None, error=error, venue_name=venue.display_name, data_source=q.source.value,
+            source_confidence=venue.source_confidence.value, symbol=q.symbol, qty_step=plan.qty_step,
+            min_qty=plan.min_qty, book_max_qty=plan.book_max_qty,
+            max_affordable_qty=pm.single_max_affordable(plan, available),
+            book_time=self.books.cached_at(q.source.value, q.symbol) if self.books else None,
+            best_price=w.best, avg_price=w.vwap, worst_price=w.worst, levels_used=w.levels_used,
+            slippage_unit=w.slippage, slippage_usd=(w.slippage or ZERO) * plan.qty,
+            entry=_fill_out(plan.entry), margin_usdt=plan.margin_usd, required_usdt=plan.required_usdt,
+            expected_usdt=plan.expected_usdt, expected_return_pct=plan.expected_return_pct,
+            expected_annualized_pct=plan.expected_annualized_pct, settles_at=plan.settles_at,
+            days_to_settle=float(plan.days_to_settle), warnings=plan.warnings,
+        ))
+
+    async def open_single(self, account_id: str, req: ps.SingleOrderIn) -> int:
+        now = utc_now()
+        plan = await self._single_plan(req, now)
+        q = plan.quote
+        async with self.sessionmaker() as session, session.begin():
+            acc = await self._lock_account(session, account_id)
+            available = acc.cash_usdt - await self._blocked_margin(session, account_id)
+            if plan.required_usdt > available:
+                raise pm.PaperError(
+                    f"needs {plan.required_usdt:,.2f} USDT (premium + fees + margin) but only "
+                    f"{available:,.2f} USDT is available"
+                )
+            trade = PaperTrade(
+                account_id=account_id, opened_at=now, status="open", kind="single", venue_code=plan.venue_code,
+                pair_key=req.key, direction=req.side, asset=q.underlying, expiry_date=q.expiry.date(),
+                strike=q.strike, option_type=q.option_type, qty=plan.qty, expected_gross_unit=None,
+                expected_net_unit=None, expected_net_usd=None, expected_usdt=plan.expected_usdt,
+                gap_hours=0.0, gap_risk_1sigma=None,
+            )
+            session.add(trade)
+            await session.flush()
+            session.add(PaperLeg(
+                trade_id=trade.id, source=q.source.value, venue_code=plan.venue_code, symbol=q.symbol,
+                side=plan.side, underlying=q.underlying, strike=q.strike, option_type=q.option_type,
+                expiry=q.expiry, is_daily=q.is_daily,
+                delivery_fee_rate=q.delivery_fee_rate if q.source is DataSource.BYBIT else None,
+                qty=plan.qty, status="open", entry_price=plan.entry.price, entry_fee_usd=plan.entry.fee_usd,
+                entry_cash_usd=plan.entry.cash_usd, entry_index=plan.entry.index, margin_usdt=plan.margin_usd,
+            ))
+            acc.cash_usdt += plan.entry.cash_usd
+            trade_id = trade.id
+        log.info("paper_single_opened", trade_id=trade_id, key=req.key, venue=req.venue, side=req.side,
+                 qty=str(plan.qty))
+        return trade_id
 
     # ---- settlement ------------------------------------------------------------
     async def settle_due(self) -> int:
@@ -407,7 +539,8 @@ class PaperService:
             realized_usdt=realized,
             capital_closed_usdt=capital_closed,
             return_on_capital_pct=pm.return_pct(realized, capital_closed),
-            expected_usd_closed=sum((t.expected_net_usd for t in closed_trades), ZERO),
+            expected_usd_closed=sum((t.expected_net_usd or ZERO for t in closed_trades if t.kind == "pair"), ZERO),
+            realized_pairs_usdt=sum((t.realized_usdt or ZERO for t in closed_trades if t.kind == "pair"), ZERO),
             unrealized_usdt=unrealized, fees_usd=fees,
         )
         pnl = equity - acc.starting_usdt
@@ -429,7 +562,6 @@ class PaperService:
         )
 
     def _trade_out(self, t: PaperTrade, legs: list[PaperLeg], snap, now: datetime):
-        ctx = VenueContext(t.venue_code)
         leg_out = [_leg_out(lg, snap) for lg in legs]
         long_leg = next((lg for lg in legs if lg.side == "long"), None)
         short_leg = next((lg for lg in legs if lg.side == "short"), None)
@@ -465,7 +597,8 @@ class PaperService:
         )
         return ps.PaperTradeOut(
             id=t.id, opened_at=t.opened_at, closed_at=t.closed_at, status=t.status,  # type: ignore[arg-type]
-            close_reason=t.close_reason, venue_code=t.venue_code, venue_name=ctx.venue.display_name,
+            kind=t.kind,  # type: ignore[arg-type]
+            close_reason=t.close_reason, venue_code=t.venue_code, venue_name=get_venue(t.venue_code).display_name,
             pair_key=t.pair_key, direction=t.direction, asset=t.asset, expiry_date=t.expiry_date, strike=t.strike,
             option_type=t.option_type, qty=t.qty, buy_on=name(long_leg), sell_on=name(short_leg),
             expected_net_unit=t.expected_net_unit, expected_net_usd=t.expected_net_usd,

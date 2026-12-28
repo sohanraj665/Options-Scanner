@@ -23,7 +23,7 @@ class PaperAccount(Base):
 
 
 class PaperTrade(Base):
-    """A Cross Scanner pair traded in one direction: one long leg and one short leg."""
+    """A Cross Scanner pair in one direction (two legs) or a single leg on one venue."""
 
     __tablename__ = "paper_trades"
     __table_args__ = (Index("ix_paper_trades_account_opened", "account_id", "opened_at"),)
@@ -35,19 +35,20 @@ class PaperTrade(Base):
     opened_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
     closed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False)  # open | closed
+    kind: Mapped[str] = mapped_column(String(8), nullable=False, server_default="pair")  # pair | single
     close_reason: Mapped[str | None] = mapped_column(String(16), nullable=True)  # manual | settled | mixed
-    venue_code: Mapped[str] = mapped_column(String(32), nullable=False)
-    pair_key: Mapped[str] = mapped_column(String(64), nullable=False)
-    direction: Mapped[str] = mapped_column(String(16), nullable=False)
+    venue_code: Mapped[str] = mapped_column(String(32), nullable=False)  # single: the leg's venue
+    pair_key: Mapped[str] = mapped_column(String(64), nullable=False)  # contract key asset|expiry|strike|type
+    direction: Mapped[str] = mapped_column(String(16), nullable=False)  # buy_delta | sell_delta | buy | sell
     asset: Mapped[str] = mapped_column(String(16), nullable=False)
     expiry_date: Mapped[date] = mapped_column(Date, nullable=False)
     strike: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
     option_type: Mapped[str] = mapped_column(String(1), nullable=False)
     qty: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
-    # What the scanner promised when the trade was opened.
-    expected_gross_unit: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
-    expected_net_unit: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
-    expected_net_usd: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+    # What the scanner promised when the trade was opened (pairs only).
+    expected_gross_unit: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    expected_net_unit: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    expected_net_usd: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
     expected_usdt: Mapped[Decimal] = mapped_column(PRICE, nullable=False)  # held to expiry, estimate
     gap_hours: Mapped[float] = mapped_column(Float, nullable=False)
     gap_risk_1sigma: Mapped[float | None] = mapped_column(Float, nullable=True)

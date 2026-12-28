@@ -72,3 +72,14 @@ async def reset(request: Request, account_id: AccountId) -> None:
 @router.get("/methodology", response_model=ps.PaperMethodOut)
 async def methodology() -> ps.PaperMethodOut:
     return ps.PaperMethodOut(formulas=FORMULAS)
+
+
+@router.post("/accounts/{account_id}/orders/preview", response_model=ps.SinglePreviewOut)
+async def preview_order(request: Request, account_id: AccountId, body: ps.SingleOrderIn) -> ps.SinglePreviewOut:
+    """Single-leg order on one venue, priced against its live order book (nothing is placed)."""
+    return await _run(_svc(request).preview_single(account_id, body))
+
+
+@router.post("/accounts/{account_id}/orders", response_model=TradeOpened, status_code=201)
+async def open_order(request: Request, account_id: AccountId, body: ps.SingleOrderIn) -> TradeOpened:
+    return TradeOpened(trade_id=await _run(_svc(request).open_single(account_id, body)))

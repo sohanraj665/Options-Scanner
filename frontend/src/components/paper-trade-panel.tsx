@@ -192,7 +192,7 @@ export function PaperTradePanel({
               <b className={pnlClass(p.expected_usdt)}>{pct(p.expected_return_pct, 2, true)}</b>) when both legs have
               settled, in <b>{daysLeft(p.days_to_settle)}</b>
               {p.settles_at && <> ({utcDateTime(p.settles_at)})</>}
-              {p.expected_annualized_pct != null && (
+              {p.expected_annualized_pct != null && p.expected_annualized_pct > 0 && (
                 <> · ≈ {pct(p.expected_annualized_pct, 1, true)} a year (simple, not compounded)</>
               )}
               . The margin comes back when the short leg settles.

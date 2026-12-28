@@ -200,6 +200,61 @@ export type CrossDetail = {
   notes: string[];
 };
 
+// ------------------------------------------------------------------ live order books
+export type DepthLevel = { price: number; size: number; cum_size: number; notional: number; cum_notional: number };
+export type BookStats = {
+  best_bid: number | null;
+  best_ask: number | null;
+  mid: number | null;
+  spread: number | null;
+  spread_pct: number | null;
+  bid_size: number;
+  ask_size: number;
+  bid_notional: number;
+  ask_notional: number;
+  bid_levels: number;
+  ask_levels: number;
+  imbalance: number | null;
+};
+export type VenueBook = {
+  venue_code: string;
+  venue_name: string;
+  data_source: DataSource;
+  source_confidence: SourceConfidence;
+  symbol: string | null;
+  listed: boolean;
+  error: string | null;
+  fetched_at: string | null;
+  lot_step: number | null;
+  min_qty: number | null;
+  mark: number | null;
+  index: number | null;
+  expiry: string | null;
+  bids: DepthLevel[];
+  asks: DepthLevel[];
+  stats: BookStats | null;
+};
+export type ContractBooks = {
+  key: string;
+  asset: string;
+  expiry_date: string;
+  strike: number;
+  option_type: "C" | "P";
+  books: VenueBook[];
+  generated_at: string;
+};
+export type Contract = {
+  key: string;
+  strike: number;
+  option_type: "C" | "P";
+  delta_symbol: string | null;
+  venue_symbol: string | null;
+  delta_bid: number | null;
+  delta_ask: number | null;
+  venue_bid: number | null;
+  venue_ask: number | null;
+};
+
 // ------------------------------------------------------------------ strategies
 export type StrategyLegBrief = {
   venue_name: string;

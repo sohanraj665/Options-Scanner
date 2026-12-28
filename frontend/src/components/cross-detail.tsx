@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import type { UTCTimestamp } from "lightweight-charts";
 
@@ -62,6 +63,9 @@ export function CrossDetailDrawer({
             <h2 className="text-lg font-semibold">{pairKey.replaceAll("|", " · ")}</h2>
           </div>
           <div className="flex gap-2">
+            <Link href={`/trade?key=${encodeURIComponent(pairKey)}`} className="btn btn-secondary">
+              Full order books
+            </Link>
             <button type="button" className="btn btn-secondary" onClick={() => setRefresh((n) => n + 1)}>
               ↻ Refresh
             </button>

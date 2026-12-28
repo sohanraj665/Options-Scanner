@@ -70,7 +70,7 @@ export default function PaperTradingPage() {
         help={{
           id: "paper",
           steps: [
-            <>Open the <Link className="link" href="/scanner">Cross Scanner</Link>, click an opportunity and use <b>Paper trade this pair</b> in the drawer.</>,
+            <>Trade a <b>pair</b> from the <Link className="link" href="/scanner">Cross Scanner</Link> drawer, or open the <Link className="link" href="/trade">Order Book &amp; Trade</Link> page to <b>buy or sell on one exchange at a time</b> (e.g. short on Delta, long on CoinSwitch as two separate trades).</>,
             <>The trade fills at the <b>live executable prices</b> (buy at ask, sell at bid), with venue fees + GST, all in USDT.</>,
             <>Open trades are marked to market every few seconds. You can <b>close</b> them early or let them <b>settle</b> automatically at expiry.</>,
             <>Your account lives in this browser only. <b>Reset</b> any time to start again with 5,000 USDT.</>,
@@ -131,8 +131,9 @@ export default function PaperTradingPage() {
             <h2 className="mb-2 text-sm font-semibold">Open positions ({a.open_trades.length})</h2>
             {a.open_trades.length === 0 ? (
               <Empty>
-                No open paper trades. Open a row in the <Link href="/scanner" className="underline">Cross Scanner</Link>{" "}
-                and use &quot;Place paper trade&quot;.
+                No open paper trades. Trade a pair from the <Link href="/scanner" className="underline">Cross Scanner</Link>{" "}
+                (&quot;Place paper trade&quot;), or buy / sell on one exchange at a time from the{" "}
+                <Link href="/trade" className="underline">Order Book &amp; Trade</Link> page.
               </Empty>
             ) : (
               <div className="space-y-3">
@@ -190,7 +191,8 @@ function Verdict({ a }: { a: PaperAccount }) {
       </div>
     );
   }
-  const captured = s.expected_usd_closed !== 0 ? (s.realized_usdt / s.expected_usd_closed) * 100 : null;
+  // Only Cross Scanner pairs carry a promise; single-leg orders are excluded from "captured".
+  const captured = s.expected_usd_closed !== 0 ? (s.realized_pairs_usdt / s.expected_usd_closed) * 100 : null;
   return (
     <div className="surface grid gap-3 px-4 py-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
       <div>
@@ -228,15 +230,17 @@ function TradeCard({ t, onClose, busy }: { t: PaperTrade; onClose: () => void; b
             #{t.id} · {t.asset} {num(t.strike)} {t.option_type === "C" ? "Call" : "Put"} · {t.expiry_date}
           </div>
           <div className="text-muted-foreground text-xs">
-            Buy on {t.buy_on} → sell on {t.sell_on} · qty {qty(t.qty)} · opened {utcDateTime(t.opened_at)}
+            <RouteText t={t} /> · qty {qty(t.qty)} · opened {utcDateTime(t.opened_at)}
             {t.gap_hours ? ` · legs settle ${num(Math.abs(t.gap_hours), 1)} h apart` : ""}
           </div>
         </div>
         <div className="flex items-center gap-4 text-right">
-          <div>
-            <div className="field-label">Scanner net</div>
-            <div className={cn("text-sm font-semibold tabular-nums", pnlClass(t.expected_net_usd))}>{signedUsdt(t.expected_net_usd)}</div>
-          </div>
+          {t.kind === "pair" && (
+            <div>
+              <div className="field-label">Scanner net</div>
+              <div className={cn("text-sm font-semibold tabular-nums", pnlClass(t.expected_net_usd))}>{signedUsdt(t.expected_net_usd)}</div>
+            </div>
+          )}
           <div>
             <div className="field-label">P&amp;L if closed now</div>
             <div className={cn("text-sm font-semibold tabular-nums", pnlClass(t.pnl_usdt))}>{signedUsdt(t.pnl_usdt)}</div>
@@ -369,10 +373,12 @@ function ClosedRow({ t, expanded, onToggle }: { t: PaperTrade; expanded: boolean
           </button>
         </td>
         <td className="text-muted-foreground text-xs">
-          {t.buy_on} → {t.sell_on}
+          <RouteText t={t} />
         </td>
         <td className="text-right">{qty(t.qty)}</td>
-        <td className={cn("text-right", pnlClass(t.expected_net_usd))}>{signedUsdt(t.expected_net_usd)}</td>
+        <td className={cn("text-right", pnlClass(t.expected_net_usd))}>
+          {t.kind === "pair" ? signedUsdt(t.expected_net_usd) : <span className="text-muted-foreground text-[11px]">single leg</span>}
+        </td>
         <td className={cn("text-right font-medium", pnlClass(t.pnl_usdt))}>{signedUsdt(t.pnl_usdt)}</td>
         <td className={cn("text-right font-medium", pnlClass(t.return_pct))}>
           {t.return_pct != null ? pct(t.return_pct, 2, true) : DASH}
@@ -423,7 +429,7 @@ function HoldPlan({ t }: { t: PaperTrade }) {
           {signedUsdt(t.expected_usdt)} ({pct(t.expected_return_pct, 2, true)})
         </div>
         <div className="text-muted-foreground text-[11px]">
-          {t.expected_annualized_pct != null
+          {t.expected_annualized_pct != null && t.expected_annualized_pct > 0
             ? `≈ ${pct(t.expected_annualized_pct, 1, true)} a year (simple)`
             : "if both legs settle at today's forward"}
         </div>
@@ -443,5 +449,25 @@ function HoldPlan({ t }: { t: PaperTrade }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** "Buy on Delta → sell on CoinSwitch" for a pair; "Short on CoinSwitch · single leg" for one order. */
+function RouteText({ t }: { t: PaperTrade }) {
+  if (t.kind === "single") {
+    const short = t.legs[0]?.side === "short";
+    return (
+      <>
+        <Badge variant="outline" className="mr-1 px-1.5 py-0 text-[10px]">
+          single leg
+        </Badge>
+        {short ? "Short (sold)" : "Long (bought)"} on {t.venue_name}
+      </>
+    );
+  }
+  return (
+    <>
+      Buy on {t.buy_on} → sell on {t.sell_on}
+    </>
   );
 }

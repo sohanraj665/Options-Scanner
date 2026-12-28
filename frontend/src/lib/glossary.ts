@@ -31,6 +31,26 @@ export const GLOSSARY: Record<string, Term> = {
     term: "Return on capital",
     short: "Net profit ÷ the capital one unit ties up × 100, where capital = premium paid + trading fees + margin blocked for the leg you sell. Cheap options can look like 100%+ on premium alone; the margin is what really ties up your money.",
   },
+  best_bid: {
+    term: "Best bid",
+    short: "The highest price someone is currently willing to pay. If you sell right now with a market order, this is the first price you get.",
+  },
+  best_ask: {
+    term: "Best ask",
+    short: "The lowest price someone is currently willing to sell at. If you buy right now with a market order, this is the first price you pay.",
+  },
+  spread: {
+    term: "Bid-ask spread",
+    short: "Best ask − best bid. Buying and immediately selling would lose this much per unit; % is of the mid price. Wide spreads make round trips expensive.",
+  },
+  depth: {
+    term: "Market depth",
+    short: "Total size waiting on that side of the book across the levels shown, and its value (price × size). More depth means bigger orders fill closer to the best price.",
+  },
+  imbalance: {
+    term: "Order-book imbalance",
+    short: "Share of the shown size that sits on the bid side. Well above 50% means more buyers are waiting than sellers; it is a snapshot, not a forecast.",
+  },
   days_to_settle: {
     term: "Days to settlement",
     short: "Time until the later of the two legs settles, i.e. how long your capital stays tied up if you hold to expiry.",

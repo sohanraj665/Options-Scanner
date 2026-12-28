@@ -10,13 +10,14 @@ from fastapi.staticfiles import StaticFiles
 
 from app.adapters.bybit.client import BybitAdapter
 from app.adapters.delta_india.client import DeltaIndiaAdapter
-from app.api import health, market, paper, venues
+from app.api import health, market, orderbook, paper, venues
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging, get_logger
 from app.core.ratelimit import RateLimitMiddleware, SlidingWindowLimiter, default_rules
 from app.db.redis import create_redis
 from app.db.session import create_engine, create_sessionmaker
 from app.ingestion.service import IngestionService
+from app.services.orderbook import OrderBookService
 from app.services.paper import PaperService
 from app.venues.sync import sync_venues
 
@@ -50,11 +51,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.ingestion = svc
         svc.start()
         log.info("ingestion_started", interval_s=settings.scan_interval_seconds)
+        app.state.books = OrderBookService(svc, ttl_s=settings.orderbook_cache_seconds)
 
         if settings.paper_enabled:
             paper = PaperService(
                 sessionmaker=app.state.sessionmaker,
                 ingestion=svc,
+                books=app.state.books,
                 starting_usdt=settings.paper_starting_usdt,
                 stale_s=settings.stale_quote_seconds,
                 settle_check_s=settings.settle_check_seconds,
@@ -80,6 +83,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.ingestion = None
     app.state.paper = None
+    app.state.books = None
     # Clients are created here but connect lazily on first use.
     app.state.engine = create_engine(settings.database_url)
     app.state.sessionmaker = create_sessionmaker(app.state.engine)
@@ -101,6 +105,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(venues.router)
     app.include_router(market.router)
+    app.include_router(orderbook.router)
     app.include_router(paper.router)
     if settings.frontend_dir and Path(settings.frontend_dir, "index.html").is_file():
         # Mounted last so every API route wins; html=True serves index.html and 404.html.

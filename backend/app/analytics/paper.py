@@ -34,7 +34,7 @@ from decimal import ROUND_FLOOR, Decimal
 from app.adapters.base import OrderBook
 from app.analytics import orderbook as ob
 from app.analytics.cross import CrossPair, Direction
-from app.analytics.fees import FeeProfile, settlement_fee, trading_fee
+from app.analytics.fees import FeeProfile, maker_fee, settlement_fee, trading_fee
 from app.analytics.margin import annualized_pct, days_between, short_margin_per_unit
 from app.analytics.options import OptionQuote
 from app.analytics.pricing import Evaluation, ProfileFor, decimal_lcm, evaluate, floor_to_step
@@ -46,6 +46,10 @@ Side = str  # "long" | "short"
 
 class PaperError(ValueError):
     """A trade request that cannot be filled; the message is shown to the user."""
+
+
+class NotMarketable(PaperError):
+    """A limit order the live book cannot fill in full right now; it can wait as a pending order."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,14 +107,19 @@ def fee_index(q: OptionQuote) -> Decimal:
     return q.index or q.forward or q.strike
 
 
-def entry_fill(q: OptionQuote, side: Side, qty: Decimal, prof: FeeProfile, price: Decimal | None = None) -> Fill:
-    """Open a leg: a long buys (at the ask, or `price`), a short sells (at the bid, or `price`)."""
+def entry_fill(
+    q: OptionQuote, side: Side, qty: Decimal, prof: FeeProfile, price: Decimal | None = None, maker: bool = False,
+) -> Fill:
+    """Open a leg: a long buys (at the ask, or `price`), a short sells (at the bid, or `price`).
+
+    `maker` = a resting limit order filled by someone else: maker fee instead of taker fee.
+    """
     if price is None:
         price = q.ask if side == "long" else q.bid
     if price is None:
         raise PaperError(f"no {'ask' if side == 'long' else 'bid'} for {q.symbol}")
     idx = fee_index(q)
-    fee = trading_fee(prof, price, idx).total * qty
+    fee = (maker_fee if maker else trading_fee)(prof, price, idx).total * qty
     gross = -price * qty if side == "long" else price * qty
     return _fill(gross, fee, price, qty, idx)
 
@@ -340,18 +349,39 @@ def book_fill(book: OrderBook, order: str, qty: Decimal) -> ob.Walk:
 
 def plan_single(
     q: OptionQuote, order: str, qty: Decimal, prof: FeeProfile, venue_code: str, venue_name: str,
-    book: OrderBook, now: datetime,
+    book: OrderBook, now: datetime, limit: Decimal | None = None, resting: bool = False,
 ) -> SinglePlan:
-    """Buy or sell one option on one venue at the live order book's volume-weighted price."""
+    """Buy or sell one option on one venue against its live order book.
+
+    market (limit=None): walk the book from the best price, volume-weighted average, taker fee.
+    limit, placed now:   walk only levels at or better than `limit`; must fill in full now,
+                         else NotMarketable (the order can then wait as a pending order).
+    limit, resting:      a pending order the market has reached: filled at `limit` with the
+                         maker fee, provided the book shows the full qty at or better than it.
+    """
     if order not in ("buy", "sell"):
         raise PaperError("order side must be buy or sell")
+    if limit is not None and limit <= 0:
+        raise PaperError("limit price must be positive")
+    if resting and limit is None:
+        raise ValueError("a resting fill needs a limit price")
     check_qty(qty, q.lot_step, q.min_qty)
     side: Side = "long" if order == "buy" else "short"
     depth = ob.walk(book.bids, book.asks, order, Decimal("1e12")).filled
-    w = book_fill(book, order, qty)
+    if limit is None:
+        w = book_fill(book, order, qty)
+    else:
+        w = ob.walk(book.bids, book.asks, order, qty, limit)
+        if not w.complete:
+            sign = "<=" if order == "buy" else ">="
+            raise NotMarketable(
+                f"the book has {w.filled.normalize():f} at {sign} {limit.normalize():f} right now, so the order "
+                "would wait as a pending limit order"
+            )
     assert w.vwap is not None
-    entry = entry_fill(q, side, qty, prof, price=w.vwap)
-    margin = short_margin_usd(q, w.vwap, qty) if side == "short" else ZERO
+    price = limit if resting and limit is not None else w.vwap
+    entry = entry_fill(q, side, qty, prof, price=price, maker=resting)
+    margin = short_margin_usd(q, price, qty) if side == "short" else ZERO
     fwd = q.forward or q.index or q.strike
     settle_est = settle_fill(side, qty, q.intrinsic_at(fwd), fwd, q.is_daily, prof, _delivery_rate(q))
     required = required_capital([(entry.cash_usd, entry.fee_usd, margin)])
@@ -359,7 +389,7 @@ def plan_single(
     days = days_between(now, q.expiry)
     exp_ret = return_pct(expected, required)
     warnings = []
-    if w.levels_used > 1:
+    if w.levels_used > 1 and not resting:
         warnings.append(
             f"Fills across {w.levels_used} price levels: average {w.vwap:.4f} vs best "
             f"{w.best if w.best is not None else '-'} (slippage)."
@@ -373,6 +403,17 @@ def plan_single(
         settles_at=q.expiry, days_to_settle=days, expected_return_pct=exp_ret,
         expected_annualized_pct=annualized_pct(exp_ret, days), warnings=warnings,
     )
+
+
+def limit_reserve(q: OptionQuote, order: str, qty: Decimal, limit: Decimal, prof: FeeProfile) -> Decimal:
+    """USDT a pending limit order sets aside: what it would tie up if filled at `limit`.
+
+    Taker fee is used (>= maker on every profile), so the reserve always covers the fill.
+    """
+    side: Side = "long" if order == "buy" else "short"
+    entry = entry_fill(q, side, qty, prof, price=limit)
+    margin = short_margin_usd(q, limit, qty) if side == "short" else ZERO
+    return required_capital([(entry.cash_usd, entry.fee_usd, margin)])
 
 
 def single_max_affordable(plan: SinglePlan, available: Decimal) -> Decimal:

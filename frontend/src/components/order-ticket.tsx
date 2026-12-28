@@ -6,31 +6,70 @@ import { useEffect, useState } from "react";
 import { Segmented } from "@/components/ui-bits";
 import { daysLeft, num, pct, pnlClass, qty as fmtQty, utcDateTime } from "@/lib/format";
 import { friendlyError } from "@/lib/friendly-error";
-import { postJson, signedUsdt, usdt, usePaperAccountId, type OrderVenue, type SinglePreview } from "@/lib/paper";
+import {
+  postJson,
+  signedUsdt,
+  usdt,
+  usePaperAccountId,
+  type OrderPlaced,
+  type OrderType,
+  type OrderVenue,
+  type SinglePreview,
+} from "@/lib/paper";
 import { cn } from "@/lib/utils";
 
 const REFRESH_MS = 5_000;
 
 /**
- * Simulated market order on ONE venue, priced against that venue's live order book. Each
- * venue has its own ticket, so a user can sell on one exchange and buy on another independently.
+ * Simulated order on ONE venue, priced against that venue's live order book. Each venue has its
+ * own ticket, so a user can sell on one exchange and buy on another independently.
+ *
+ * Market: walks the book now. Limit: fills now if the book allows (never worse than the limit),
+ * otherwise it waits as a pending order and fills at the limit (maker fee) once the market gets there.
  */
 export function OrderTicket({
   contractKey,
   venue,
   venueName,
   defaultQty,
+  bestBid,
+  bestAsk,
   onPlaced,
 }: {
   contractKey: string;
   venue: OrderVenue;
   venueName: string;
   defaultQty: number | null;
+  bestBid?: number | null;
+  bestAsk?: number | null;
   onPlaced?: () => void;
 }) {
   const account = usePaperAccountId();
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [qtyText, setQtyText] = useState(defaultQty ? String(defaultQty) : "");
+  const [orderType, setOrderType] = useState<OrderType>("market");
+  const [priceText, setPriceText] = useState("");
+  const touchPrice = side === "buy" ? bestAsk : bestBid;
+  const limitInvalid = orderType === "limit" && (!priceText || Number(priceText) <= 0);
+
+  // Start a limit price at the price that would fill now (best ask to buy, best bid to sell).
+  const chooseType = (t: OrderType) => {
+    setOrderType(t);
+    if (t === "limit" && !priceText && touchPrice) setPriceText(String(touchPrice));
+  };
+  const chooseSide = (s: "buy" | "sell") => {
+    setSide(s);
+    const touch = s === "buy" ? bestAsk : bestBid;
+    if (orderType === "limit" && touch) setPriceText(String(touch));
+  };
+  const body = () => ({
+    key: contractKey,
+    venue,
+    side,
+    qty: qtyText,
+    order_type: orderType,
+    ...(orderType === "limit" ? { limit_price: priceText } : {}),
+  });
   const [preview, setPreview] = useState<SinglePreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -43,15 +82,10 @@ export function OrderTicket({
   }, []);
 
   useEffect(() => {
-    if (!account.id || !qtyText || Number(qtyText) <= 0) return;
+    if (!account.id || !qtyText || Number(qtyText) <= 0 || limitInvalid) return;
     let alive = true;
     const t = setTimeout(() => {
-      postJson<SinglePreview>(`/api/v1/paper/accounts/${account.id}/orders/preview`, {
-        key: contractKey,
-        venue,
-        side,
-        qty: qtyText,
-      })
+      postJson<SinglePreview>(`/api/v1/paper/accounts/${account.id}/orders/preview`, body())
         .then((p) => {
           if (!alive) return;
           setPreview(p);
@@ -63,20 +97,23 @@ export function OrderTicket({
       alive = false;
       clearTimeout(t);
     };
-  }, [account.id, contractKey, venue, side, qtyText, tick]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [account.id, contractKey, venue, side, qtyText, orderType, priceText, limitInvalid, tick]);
 
   const place = async () => {
     if (!account.id) return;
     setBusy(true);
     setResult(null);
     try {
-      const r = await postJson<{ trade_id: number }>(`/api/v1/paper/accounts/${account.id}/orders`, {
-        key: contractKey,
-        venue,
-        side,
-        qty: qtyText,
-      });
-      setResult({ ok: true, text: `Paper ${side} #${r.trade_id} opened on ${venueName}.` });
+      const r = await postJson<OrderPlaced>(`/api/v1/paper/accounts/${account.id}/orders`, body());
+      setResult(
+        r.status === "filled"
+          ? { ok: true, text: `Paper ${side} #${r.trade_id} opened on ${venueName}.` }
+          : {
+              ok: true,
+              text: `Limit order #${r.order_id} is waiting on ${venueName} at ${priceText}. It fills when the market reaches your price.`,
+            },
+      );
       setTick((n) => n + 1);
       onPlaced?.();
     } catch (e) {
@@ -86,14 +123,22 @@ export function OrderTicket({
     }
   };
 
-  const p = preview && preview.side === side && preview.venue_code === venue ? preview : null;
+  const p =
+    preview &&
+    preview.side === side &&
+    preview.venue_code === venue &&
+    preview.order_type === orderType &&
+    (orderType === "market" || preview.limit_price === Number(priceText))
+      ? preview
+      : null;
   const qtyInvalid = !qtyText || Number(qtyText) <= 0;
+  const pending = p?.fills_now === false;
   const id = `qty-${venue}`;
   return (
     <section className="border-brand/35 bg-brand-soft/30 rounded-xl border p-4" aria-label={`Paper order on ${venueName}`}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Paper order on {venueName}</h3>
-        <span className="text-muted-foreground text-[11px]">simulated · market order · virtual USDT</span>
+        <span className="text-muted-foreground text-[11px]">simulated · {orderType} order · virtual USDT</span>
       </div>
 
       {account.error && (
@@ -109,7 +154,7 @@ export function OrderTicket({
         <Segmented
           label="Order side"
           value={side}
-          onChange={setSide}
+          onChange={chooseSide}
           options={[
             { value: "buy", label: "Buy (long)" },
             { value: "sell", label: "Sell (short)" },
@@ -130,6 +175,32 @@ export function OrderTicket({
             onChange={(e) => setQtyText(e.target.value)}
           />
         </div>
+        <Segmented
+          label="Order type"
+          value={orderType}
+          onChange={chooseType}
+          options={[
+            { value: "market", label: "Market" },
+            { value: "limit", label: "Limit" },
+          ]}
+        />
+        {orderType === "limit" && (
+          <div className="flex flex-col gap-1">
+            <label className="field-label" htmlFor={`px-${venue}`}>
+              {side === "buy" ? "Max price (USDT)" : "Min price (USDT)"}
+            </label>
+            <input
+              id={`px-${venue}`}
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="any"
+              className="control w-28 tabular-nums"
+              value={priceText}
+              onChange={(e) => setPriceText(e.target.value)}
+            />
+          </div>
+        )}
         <div className="text-muted-foreground pb-1.5 text-[11px] leading-relaxed">
           step {fmtQty(p?.qty_step ?? preview?.qty_step)} · book can fill {fmtQty(p?.book_max_qty)} · affordable{" "}
           {fmtQty(p?.max_affordable_qty)}
@@ -138,13 +209,27 @@ export function OrderTicket({
         </div>
         <button
           type="button"
-          disabled={busy || qtyInvalid || !p?.ok || !account.id}
+          disabled={busy || qtyInvalid || limitInvalid || !p?.ok || !account.id}
           onClick={place}
           className="btn btn-primary ml-auto"
         >
-          {busy ? "Placing…" : side === "buy" ? "Buy (paper)" : "Sell (paper)"}
+          {busy ? "Placing…" : pending ? "Place limit order" : side === "buy" ? "Buy (paper)" : "Sell (paper)"}
         </button>
       </div>
+
+      {pending && p && (
+        <div className="bg-card mt-3 rounded-md border px-3 py-2 text-xs leading-relaxed">
+          <span className="font-semibold">Will wait as a pending order.</span> {venueName}&apos;s book can&apos;t fill{" "}
+          {fmtQty(p.qty)} at {side === "buy" ? "or below" : "or above"} {num(p.limit_price, 4)} right now (best{" "}
+          {side === "buy" ? "ask" : "bid"} {num(touchPrice)}). {usdt(p.reserved_usdt)} is set aside from your wallet
+          until it fills or you cancel it. When the market reaches your price it fills at exactly{" "}
+          {num(p.limit_price, 4)} with the maker fee. Pending orders are on the{" "}
+          <Link href="/paper" className="underline">
+            Paper trading
+          </Link>{" "}
+          page.
+        </div>
+      )}
 
       {(previewError || p?.error) && (
         <p role="alert" className="text-loss mt-2 text-xs">
@@ -187,7 +272,8 @@ export function OrderTicket({
             </ul>
           )}
           <p className="text-muted-foreground mt-2 text-[11px]">
-            Filled by walking {venueName}&apos;s live order book from the best price (volume-weighted average).
+            Filled by walking {venueName}&apos;s live order book from the best price (volume-weighted average)
+            {orderType === "limit" && ", using only levels at or better than your limit"}.
             {p.data_source === "bybit" && " Prices are Bybit's order book, shown for this venue."} A single option on its own
             is a directional bet, not an arbitrage.
           </p>

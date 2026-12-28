@@ -109,9 +109,9 @@ export default function TradePage() {
             <>Pick an <b>asset, expiry, call/put and strike</b>. Both exchanges&apos; order books for that option load side by side and refresh every 2 seconds.</>,
             <><b>Asks</b> (top) are people selling — you buy from them. <b>Bids</b> (bottom) are people buying — you sell to them. The gap between the best two is the <b>spread</b>.</>,
             <><b>Total</b> shows how much is available from the best price down to that level; the bar length shows the same thing, so you can see where liquidity thins out.</>,
-            <>Each exchange has its own <b>paper order</b> ticket. You can, for example, sell on Delta and buy on CoinSwitch as two separate trades. Bigger orders fill across several levels at a worse average price (slippage).</>,
+            <>Each exchange has its own <b>paper order</b> ticket. You can, for example, sell on Delta and buy on CoinSwitch as two separate trades. Bigger market orders fill across several levels at a worse average price (slippage). Choose <b>Limit</b> to set your own price: it fills now if the book allows, otherwise it waits (USDT reserved) until the market reaches your price.</>,
           ],
-          tip: <>Single orders are simulated market orders against the live book. Delta India&apos;s book is its own; the CoinSwitch / Shark / CoinDCX book is Bybit&apos;s, shown for that venue.</>,
+          tip: <>Single orders are simulated against the live book (market, or limit at your price; pending limits appear on the Paper Trading page). Delta India&apos;s book is its own; the CoinSwitch / Shark / CoinDCX book is Bybit&apos;s, shown for that venue.</>,
         }}
       >
         <button type="button" className="btn btn-secondary" onClick={() => setPaused((v) => !v)}>
@@ -195,6 +195,8 @@ export default function TradePage() {
                   venue={venues[i].code}
                   venueName={book.venue_name}
                   defaultQty={book.min_qty}
+                  bestBid={book.stats?.best_bid}
+                  bestAsk={book.stats?.best_ask}
                 />
               )}
             </div>

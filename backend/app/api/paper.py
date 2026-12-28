@@ -80,6 +80,12 @@ async def preview_order(request: Request, account_id: AccountId, body: ps.Single
     return await _run(_svc(request).preview_single(account_id, body))
 
 
-@router.post("/accounts/{account_id}/orders", response_model=TradeOpened, status_code=201)
-async def open_order(request: Request, account_id: AccountId, body: ps.SingleOrderIn) -> TradeOpened:
-    return TradeOpened(trade_id=await _run(_svc(request).open_single(account_id, body)))
+@router.post("/accounts/{account_id}/orders", response_model=ps.OrderPlacedOut, status_code=201)
+async def open_order(request: Request, account_id: AccountId, body: ps.SingleOrderIn) -> ps.OrderPlacedOut:
+    """Market order: filled now. Limit order: filled now if the book allows, else left pending."""
+    return await _run(_svc(request).open_single(account_id, body))
+
+
+@router.post("/accounts/{account_id}/orders/{order_id}/cancel", status_code=204)
+async def cancel_order(request: Request, account_id: AccountId, order_id: int) -> None:
+    await _run(_svc(request).cancel_order(account_id, order_id))

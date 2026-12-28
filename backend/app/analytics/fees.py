@@ -171,6 +171,11 @@ def trading_fee(p: FeeProfile, option_price: Decimal, index_price: Decimal) -> F
     return _breakdown(p.taker_rate, p.premium_cap, index_price, option_price, p)
 
 
+def maker_fee(p: FeeProfile, option_price: Decimal, index_price: Decimal) -> FeeBreakdown:
+    """Fee for a resting (limit) order that another trader fills: maker rate, same premium cap."""
+    return _breakdown(p.maker_rate, p.premium_cap, index_price, option_price, p)
+
+
 def settlement_fee(
     p: FeeProfile,
     settlement_value: Decimal,

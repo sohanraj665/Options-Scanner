@@ -31,6 +31,18 @@ export const GLOSSARY: Record<string, Term> = {
     term: "Return on capital",
     short: "Net profit ÷ the capital one unit ties up × 100, where capital = premium paid + trading fees + margin blocked for the leg you sell. Cheap options can look like 100%+ on premium alone; the margin is what really ties up your money.",
   },
+  limit_order: {
+    term: "Limit order",
+    short: "You choose the worst price you accept: at most this much to buy, at least this much to sell. If the book can fill it now it fills at book prices (never worse than your limit). Otherwise it waits as a pending order and fills at exactly your price, with the maker fee, once the market gets there.",
+  },
+  reserved: {
+    term: "Reserved",
+    short: "USDT set aside for your pending limit orders: what the fill would cost at your limit price (premium + fee + margin for a short). It comes back when the order fills, is cancelled or expires.",
+  },
+  venue_pnl: {
+    term: "P&L by exchange",
+    short: "Each leg counts on the exchange it was traded on. Unrealised = open legs if closed now (at bid for longs, ask for shorts), net of the entry fee. Realised = closed or settled legs.",
+  },
   best_bid: {
     term: "Best bid",
     short: "The highest price someone is currently willing to pay. If you sell right now with a market order, this is the first price you get.",

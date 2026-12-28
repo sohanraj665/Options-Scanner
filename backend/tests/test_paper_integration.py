@@ -32,9 +32,9 @@ D = Decimal
 KEY = "BTC|2027-01-29|38000|P"
 
 
-def _snapshot() -> ScanSnapshot:
+def _snapshot(delta_ask: str = "537") -> ScanSnapshot:
     qs = [
-        quote(DataSource.DELTA_INDIA, "38000", "P", bid="529", ask="537", bid_qty="2.5", ask_qty="0.257"),
+        quote(DataSource.DELTA_INDIA, "38000", "P", bid="529", ask=delta_ask, bid_qty="2.5", ask_qty="0.257"),
         quote(DataSource.BYBIT, "38000", "P", bid="615", ask="620", bid_qty="1.37", ask_qty="3"),
     ]
     pairs = match(qs)
@@ -133,7 +133,7 @@ async def test_auto_settlement_each_leg_at_its_own_expiry(svc, monkeypatch):
         return D("1000"), D("37000"), "official" if leg.source == "delta_india" else "index_twap"
 
     monkeypatch.setattr(svc, "_settlement_value", fake_value)
-    assert await svc.settle_due() == 2
+    assert await svc.settle_due([acc]) == 2
     view = await svc.account_view(acc)
     t = view.closed_trades[0]
     assert t.close_reason == "settled"
@@ -146,7 +146,7 @@ async def test_auto_settlement_each_leg_at_its_own_expiry(svc, monkeypatch):
     assert cs_leg.exit_cash_usd < D("-10")
     assert t.pnl_usdt == sum((lg.entry_cash_usd + lg.exit_cash_usd for lg in t.legs), D(0))
     assert view.margin_usdt == 0
-    assert await svc.settle_due() == 0  # idempotent
+    assert await svc.settle_due([acc]) == 0  # idempotent
 
 
 class _FakeBooks:
@@ -181,10 +181,12 @@ async def test_single_leg_orders_on_two_venues(svc):
     assert pv.ok and pv.avg_price == D("615") and pv.levels_used == 1
     assert pv.entry.cash_usd == D("151.39295") and pv.margin_usdt == D("741.25")
     assert pv.required_usdt == D("743.60705") and pv.venue_name == "CoinSwitch" and pv.data_source == "bybit"
-    t_short = await svc.open_single(acc, sell_cs)
+    placed = await svc.open_single(acc, sell_cs)
+    assert placed.status == "filled" and placed.order_id is None
+    t_short = placed.trade_id
 
     buy_delta = SingleOrderIn(key=KEY, venue="delta_india", side="buy", qty=D("0.25"))
-    t_long = await svc.open_single(acc, buy_delta)  # Delta long at 537: cash -135.6365
+    t_long = (await svc.open_single(acc, buy_delta)).trade_id  # Delta long at 537: cash -135.6365
 
     view = await svc.account_view(acc)
     assert {t.id: t.kind for t in view.open_trades} == {t_short: "single", t_long: "single"}
@@ -207,3 +209,54 @@ async def test_single_leg_orders_on_two_venues(svc):
 
     bad = await svc.preview_single(acc, SingleOrderIn(key=KEY, venue="delta_india", side="buy", qty=D("2")))
     assert not bad.ok and "only has 1" in (bad.error or "")
+
+
+async def test_limit_orders_wait_fill_cancel_and_expire(svc):
+    from app.schemas.paper import SingleOrderIn
+
+    svc.books = _FakeBooks(svc.ingestion.snapshot)
+    acc = await svc.create_account()
+    buy = SingleOrderIn(
+        key=KEY, venue="delta_india", side="buy", qty=D("0.1"), order_type="limit", limit_price=D("530")
+    )
+    pv = await svc.preview_single(acc, buy)
+    assert pv.ok and not pv.fills_now and pv.reserved_usdt == D("53.5546")
+
+    placed = await svc.open_single(acc, buy)
+    assert placed.status == "pending" and placed.trade_id is None
+    view = await svc.account_view(acc)
+    assert view.reserved_usdt == D("53.5546") and view.available_usdt == D("5000") - D("53.5546")
+    assert [o.id for o in view.pending_orders] == [placed.order_id] and view.open_trades == []
+    delta = next(v for v in view.venues if v.venue_code == "delta_india")
+    assert delta.pending_orders == 1 and delta.reserved_usdt == D("53.5546") and delta.open_positions == 0
+
+    assert await svc.match_pending([acc]) == 0  # ask still 537
+
+    # a second order is cancelled: its reserve comes back
+    other = await svc.open_single(acc, buy.model_copy(update={"limit_price": D("500")}))
+    await svc.cancel_order(acc, other.order_id)
+    with pytest.raises(PaperError, match="already cancelled"):
+        await svc.cancel_order(acc, other.order_id)
+    assert (await svc.account_view(acc)).reserved_usdt == D("53.5546")
+
+    # the market comes down to the limit: the order fills at 530 with the maker fee
+    svc.ingestion.snapshot = _snapshot(delta_ask="530")
+    svc.books = _FakeBooks(svc.ingestion.snapshot)
+    assert await svc.match_pending([acc]) == 1
+    view = await svc.account_view(acc)
+    assert view.reserved_usdt == 0 and view.pending_orders == []
+    assert view.cash_usdt == D("5000") - D("53.5546")  # 53 premium + 0.5546 fee (Delta maker = taker)
+    (trade,) = view.open_trades
+    assert trade.kind == "single" and trade.legs[0].entry_price == D("530")
+    filled = next(o for o in view.recent_orders if o.id == placed.order_id)
+    assert filled.status == "filled" and filled.trade_id == trade.id
+    delta = next(v for v in view.venues if v.venue_code == "delta_india")
+    assert delta.open_positions == 1 and delta.long_qty == D("0.1") and delta.short_qty == 0
+
+    # an order still waiting when the contract expires is closed as expired
+    late = await svc.open_single(acc, buy.model_copy(update={"limit_price": D("400")}))
+    svc.clock["now"] = datetime(2027, 1, 30, tzinfo=UTC)
+    await svc.match_pending([acc])
+    view = await svc.account_view(acc)
+    assert next(o for o in view.recent_orders if o.id == late.order_id).status == "expired"
+    assert view.reserved_usdt == 0

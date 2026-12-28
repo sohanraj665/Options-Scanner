@@ -71,6 +71,8 @@ const FORMULAS: { title: string; lines: string[]; why?: string }[] = [
     lines: [
       "pair fill: long leg at best ask, short leg at best bid of the latest scan; qty ≤ top-of-book size, multiple of the common lot step",
       "single-leg fill (Order Book & Trade): market order against that venue's live order book; price = Σ(price × size taken) ÷ qty over the levels consumed (buy takes asks from the lowest, sell takes bids from the highest); slippage = |average − best| × qty; closing walks the opposite side",
+      "limit order: buy at most / sell at least the limit price; it fills now only if the levels at or better than the limit cover the whole quantity (book prices, taker fee); otherwise it waits with reserve = premium + taker fee + short margin at the limit set aside, and fills at exactly the limit with the maker fee once the live book reaches it (checked every 5 s); unfilled orders expire with the contract",
+      "per-exchange P&L: every leg counts on the exchange it traded on; unrealised = open legs if closed now, realised = closed or settled legs; available = cash − margin − reserved",
       "order book: spread = best ask − best bid (% of mid); depth = Σ size per side; imbalance = (bid size − ask size) ÷ (bid size + ask size)",
       "wallet in USDT: Bybit-backed legs settle in USDT; Delta India's USD amounts count 1:1 (assumption: 1 USD = 1 USDT)",
       "margin per short leg (Bybit's published formula) = max(max(MaxIM × index − OTM amount, MinIM × index) + max(price, mark), MM × index + mark + 0.2% × index) × qty; BTC/ETH 10%/5%, XAUT 15%/10%; Delta India publishes none, so the same rule is assumed",

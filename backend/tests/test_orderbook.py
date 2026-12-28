@@ -124,3 +124,61 @@ def test_single_max_affordable_is_capped_by_book_depth():
     assert pm.single_max_affordable(p, D("1000000")) == D("0.3")
     # 0.1 @ 537 costs 53.7 + fee 0.5546 = 54.2546 -> 0.542546 per 0.001 lot; 100 / 0.542546 = 184.3 lots
     assert pm.single_max_affordable(p, D("100")) == D("0.184")
+
+
+# ------------------------------------------------------------------ limit orders
+def test_walk_with_limit_only_takes_levels_at_or_better():
+    assert ob.walk(BIDS, ASKS, "buy", D("1"), limit=D("102")).vwap == D("102")
+    part = ob.walk(BIDS, ASKS, "buy", D("1.2"), limit=D("102"))
+    assert part.filled == D("1") and not part.complete
+    sell = ob.walk(BIDS, ASKS, "sell", D("3"), limit=D("99.5"))
+    assert sell.filled == D("1") and sell.worst == D("100")
+
+
+def test_marketable_limit_fills_now_at_book_prices():
+    p = pm.plan_single(DELTA_Q, "buy", D("0.2"), PROF, "delta_india", "Delta", DELTA_BOOK, NOW, limit=D("540"))
+    assert p.walk.vwap == D("538.5") and p.entry.cash_usd == D("-108.8092")  # same as the market order
+
+
+def test_limit_better_than_the_book_is_not_marketable():
+    with pytest.raises(pm.NotMarketable, match="would wait"):
+        pm.plan_single(DELTA_Q, "buy", D("0.2"), PROF, "delta_india", "Delta", DELTA_BOOK, NOW, limit=D("538"))
+
+
+BYBIT_Q = quote(DataSource.BYBIT, "38000", "P", bid="615", ask="620")
+BYBIT_BOOK = OrderBook(data_source=DataSource.BYBIT, source_symbol=BYBIT_Q.symbol, time=NOW,
+                       bids=[lv("615", "1")], asks=[lv("620", "1")])
+CS = get_fee_profile("coinswitch")
+
+
+def test_resting_limit_fills_at_its_price_with_maker_fee():
+    p = pm.plan_single(BYBIT_Q, "sell", D("0.25"), CS, "coinswitch", "CoinSwitch", BYBIT_BOOK, NOW,
+                       limit=D("615"), resting=True)
+    # CoinSwitch maker 0.01534% x 47000 = 7.2098 per unit (GST included) x 0.25
+    assert p.entry.price == D("615") and p.entry.fee_usd == D("1.80245")
+    assert p.entry.cash_usd == D("151.94755")
+    assert p.margin_usd == D("741.25")  # (2350 + 615) x 0.25
+
+
+def test_limit_reserve_covers_the_fill_at_taker_fee():
+    # sell 0.25 @ 620 on CoinSwitch: taker fee 9.4282 x 0.25 + margin (2350 + 620) x 0.25
+    assert pm.limit_reserve(BYBIT_Q, "sell", D("0.25"), D("620"), CS) == D("744.85705")
+    # buy 0.1 @ 530 on Delta: premium 53 + fee 5.546 x 0.1
+    assert pm.limit_reserve(DELTA_Q, "buy", D("0.1"), D("530"), PROF) == D("53.5546")
+
+
+def test_resting_needs_a_limit():
+    with pytest.raises(ValueError):
+        pm.plan_single(DELTA_Q, "buy", D("0.1"), PROF, "delta_india", "Delta", DELTA_BOOK, NOW, resting=True)
+
+
+def test_single_order_in_limit_validation():
+    from pydantic import ValidationError
+
+    from app.schemas.paper import SingleOrderIn
+
+    base = dict(key="BTC|2027-01-29|38000|P", venue="delta_india", side="buy", qty="0.1")
+    with pytest.raises(ValidationError):
+        SingleOrderIn(**base, order_type="limit")
+    assert SingleOrderIn(**base, limit_price="500").limit_price is None  # market ignores a price
+    assert SingleOrderIn(**base, order_type="limit", limit_price="500").limit_price == D("500")

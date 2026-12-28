@@ -89,3 +89,38 @@ class PaperLeg(Base):
     exit_cash_usd: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
     exit_index: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
     settle_method: Mapped[str | None] = mapped_column(String(16), nullable=True)  # official | index_twap | index_last
+
+
+class PaperOrder(Base):
+    """A pending single-leg limit order: waits until the live book reaches its price, or is cancelled.
+
+    `reserved_usdt` is set aside from the wallet while pending (what the fill would tie up at the
+    limit price), so pending orders can never spend more than the balance.
+    """
+
+    __tablename__ = "paper_orders"
+    __table_args__ = (
+        Index("ix_paper_orders_account_created", "account_id", "created_at"),
+        Index("ix_paper_orders_status", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    account_id: Mapped[str] = mapped_column(
+        ForeignKey("paper_accounts.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)  # pending | filled | cancelled | expired
+    contract_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    venue_code: Mapped[str] = mapped_column(String(32), nullable=False)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(64), nullable=False)
+    side: Mapped[str] = mapped_column(String(8), nullable=False)  # buy | sell
+    qty: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+    limit_price: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+    expiry: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    reserved_usdt: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+    closed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    trade_id: Mapped[int | None] = mapped_column(
+        ForeignKey("paper_trades.id", ondelete="SET NULL"), nullable=True
+    )
+    note: Mapped[str | None] = mapped_column(String(200), nullable=True)

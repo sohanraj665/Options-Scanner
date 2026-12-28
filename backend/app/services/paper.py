@@ -14,6 +14,7 @@ Settlement of an open leg, after its own expiry:
 
 import asyncio
 import uuid
+from collections.abc import Collection
 from datetime import datetime, timedelta
 from decimal import Decimal
 
@@ -27,12 +28,12 @@ from app.analytics.margin import annualized_pct, days_between
 from app.analytics.options import OptionQuote
 from app.core.logging import get_logger
 from app.core.timeutil import utc_now
-from app.models.paper import PaperAccount, PaperLeg, PaperTrade
+from app.models.paper import PaperAccount, PaperLeg, PaperOrder, PaperTrade
 from app.schemas import paper as ps
 from app.services.book_views import contract_quotes, venue_for_source
 from app.services.orderbook import BookUnavailable, OrderBookService
 from app.services.views import VenueContext
-from app.venues.registry import DataSource, get_venue
+from app.venues.registry import DataSource, VenueProfile, get_venue
 
 log = get_logger(__name__)
 ZERO = Decimal(0)
@@ -44,6 +45,7 @@ TWAP_MIN_SAMPLES = 5
 DELTA_OFFICIAL_WAIT = timedelta(hours=3)
 LAST_INDEX_LOOKBACK = timedelta(hours=6)
 CLOSED_SHOWN = 200
+ORDERS_SHOWN = 100
 
 FORMULAS = {
     "entry": "entry cash (USDT) = -ask x qty (long leg) or +bid x qty (short leg), minus the trading fee",
@@ -54,7 +56,8 @@ FORMULAS = {
     "margin": "short-leg margin per unit = max(max(MaxIM x index - OTM amount, MinIM x index) + max(price, mark), "
     "MM x index + mark + 0.2% x index) - Bybit's published formula (BTC 10%/5%, ETH 10%/5%, XAUT 15%/10%); "
     "Delta India publishes none, so the same rule is used there (ASSUMPTION); released when the leg closes",
-    "required": "to open: available = cash - blocked margin must cover premium paid + all entry fees + new margin",
+    "required": "to open: available = cash - blocked margin - reserved for pending limit orders must cover "
+    "premium paid + all entry fees + new margin",
     "equity": "equity = cash + value of open legs if closed now (executable price, after fees)",
     "pnl": "trade P&L (USDT) = sum of every leg cash flow (entry + exit or settlement)",
     "expected": "expected USDT = entry cash + estimated settlement at today's forward",
@@ -65,6 +68,9 @@ FORMULAS = {
     "single_fill": "single-leg order: market order against that venue's live order book; price = volume-weighted "
     "average of the levels it consumes (buy takes asks from the lowest, sell takes bids from the highest); "
     "closing walks the opposite side",
+    "limit_order": "limit order: fills now only if the book covers the whole quantity at or better than the limit "
+    "(book prices, taker fee); otherwise it waits with reserve = premium + taker fee + short margin at the limit set "
+    "aside, and fills at exactly the limit with the maker fee once the live book reaches it; expires with the contract",
 }
 
 
@@ -81,7 +87,9 @@ class PaperService:
         stale_s: float,
         settle_check_s: float = 60.0,
         books: OrderBookService | None = None,  # live order books for single-leg orders
+        match_s: float = 5.0,  # how often pending limit orders are checked against the market
     ):
+        self.match_s = match_s
         self.sessionmaker = sessionmaker
         self.ingestion = ingestion
         self.books = books
@@ -96,6 +104,7 @@ class PaperService:
         if not self._tasks:
             self._tasks = [
                 asyncio.create_task(self._loop(self.settle_due, self.settle_check_s), name="paper_settle"),
+                asyncio.create_task(self._loop(self.match_pending, self.match_s), name="paper_match"),
             ]
 
     async def stop(self) -> None:
@@ -157,6 +166,18 @@ class PaperService:
         )
         return Decimal(total or 0)
 
+    @staticmethod
+    async def _reserved(session: AsyncSession, account_id: str) -> Decimal:
+        total = await session.scalar(
+            select(func.coalesce(func.sum(PaperOrder.reserved_usdt), 0))
+            .where(PaperOrder.account_id == account_id, PaperOrder.status == "pending")
+        )
+        return Decimal(total or 0)
+
+    async def _committed(self, session: AsyncSession, account_id: str) -> Decimal:
+        """Not available to spend: margin of open short legs + reserves of pending limit orders."""
+        return await self._blocked_margin(session, account_id) + await self._reserved(session, account_id)
+
     # ---- accounts --------------------------------------------------------------
     async def create_account(self) -> str:
         account_id = str(uuid.uuid4())
@@ -169,6 +190,7 @@ class PaperService:
     async def reset(self, account_id: str) -> None:
         async with self.sessionmaker() as session, session.begin():
             acc = await self._lock_account(session, account_id)
+            await session.execute(delete(PaperOrder).where(PaperOrder.account_id == account_id))
             await session.execute(delete(PaperTrade).where(PaperTrade.account_id == account_id))
             acc.cash_usdt = self.starting_usdt
             acc.starting_usdt = self.starting_usdt
@@ -183,7 +205,7 @@ class PaperService:
             acc = await session.get(PaperAccount, account_id)
             if acc is None:
                 raise PaperNotFound(account_id)
-            available = acc.cash_usdt - await self._blocked_margin(session, account_id)
+            available = acc.cash_usdt - await self._committed(session, account_id)
         base.available_usdt = available
         # Limits first, so a bad quantity still tells the user what is allowed.
         try:
@@ -227,7 +249,7 @@ class PaperService:
         pair = snap.pairs_by_key[req.key]
         async with self.sessionmaker() as session, session.begin():
             acc = await self._lock_account(session, account_id)
-            available = acc.cash_usdt - await self._blocked_margin(session, account_id)
+            available = acc.cash_usdt - await self._committed(session, account_id)
             pm.check_affordable(plan, available)
             trade = PaperTrade(
                 account_id=account_id, opened_at=now, status="open", kind="pair", venue_code=req.venue,
@@ -315,53 +337,64 @@ class PaperService:
             raise pm.PaperError(str(exc)) from exc
 
     # ---- single-leg orders -----------------------------------------------------
-    async def _single_plan(self, req: ps.SingleOrderIn, now: datetime) -> pm.SinglePlan:
-        source = DataSource.DELTA_INDIA if req.venue == "delta_india" else DataSource.BYBIT
-        venue = venue_for_source(source, req.venue)
-        asset = req.key.split("|", 1)[0]
+    def _contract(self, key: str, venue_code: str, now: datetime) -> tuple[OptionQuote, VenueProfile]:
+        source = DataSource.DELTA_INDIA if venue_code == "delta_india" else DataSource.BYBIT
+        venue = venue_for_source(source, venue_code)
+        asset = key.split("|", 1)[0]
         if asset not in venue.option_underlyings:
             raise pm.PaperError(f"{venue.display_name} does not list {asset} options")
-        q = contract_quotes(self._snapshot(), req.key).get(source)
+        q = contract_quotes(self._snapshot(), key).get(source)
         if q is None:
             raise pm.PaperError(f"{venue.display_name} does not list this contract")
         if q.expiry <= now:
             raise pm.PaperError("this contract has expired")
-        book = await self._book(source.value, q.symbol)
+        return q, venue
+
+    async def _single_plan(self, req: ps.SingleOrderIn, now: datetime, resting: bool = False) -> pm.SinglePlan:
+        q, venue = self._contract(req.key, req.venue, now)
+        book = await self._book(q.source.value, q.symbol)
         return pm.plan_single(q, req.side, req.qty, get_fee_profile(venue.code), venue.code,
-                              venue.display_name, book, now)
+                              venue.display_name, book, now, limit=req.limit_price, resting=resting)
 
     async def preview_single(self, account_id: str, req: ps.SingleOrderIn) -> ps.SinglePreviewOut:
         now = utc_now()
-        base = ps.SinglePreviewOut(key=req.key, venue_code=req.venue, side=req.side, qty=req.qty, ok=False)
+        base = ps.SinglePreviewOut(key=req.key, venue_code=req.venue, side=req.side, qty=req.qty, ok=False,
+                                   order_type=req.order_type, limit_price=req.limit_price)
         async with self.sessionmaker() as session:
             acc = await session.get(PaperAccount, account_id)
             if acc is None:
                 raise PaperNotFound(account_id)
-            available = acc.cash_usdt - await self._blocked_margin(session, account_id)
+            available = acc.cash_usdt - await self._committed(session, account_id)
         base.available_usdt = available
+        q: OptionQuote | None = None
         try:
+            q, venue = self._contract(req.key, req.venue, now)
+            base.qty_step, base.min_qty, base.symbol = q.lot_step, q.min_qty, q.symbol
+            base.venue_name, base.data_source = venue.display_name, q.source.value
+            base.source_confidence = venue.source_confidence.value
+            base.settles_at, base.days_to_settle = q.expiry, float(days_between(now, q.expiry))
             plan = await self._single_plan(req, now)
+        except pm.NotMarketable as exc:
+            # A limit order the book cannot fill now: it would wait, with its capital set aside.
+            assert q is not None and req.limit_price is not None
+            pm.check_qty(req.qty, q.lot_step, q.min_qty)
+            reserve = pm.limit_reserve(q, req.side, req.qty, req.limit_price, get_fee_profile(req.venue))
+            error = None if reserve <= available else (
+                f"needs {reserve:,.2f} USDT set aside but only {available:,.2f} USDT is available")
+            return base.model_copy(update=dict(
+                ok=error is None, error=error, fills_now=False, reserved_usdt=reserve, required_usdt=reserve,
+                warnings=[str(exc)[0].upper() + str(exc)[1:] + "."],
+            ))
         except pm.PaperError as exc:
             base.error = str(exc)
-            q = None
-            try:
-                source = DataSource.DELTA_INDIA if req.venue == "delta_india" else DataSource.BYBIT
-                q = contract_quotes(self._snapshot(), req.key).get(source)
-            except pm.PaperError:
-                pass
-            if q is not None:
-                base.qty_step, base.min_qty, base.symbol = q.lot_step, q.min_qty, q.symbol
             return base
-        q, w = plan.quote, plan.walk
-        venue = get_venue(plan.venue_code)
+        w = plan.walk
         error = None
         if plan.required_usdt > available:
             error = (f"needs {plan.required_usdt:,.2f} USDT (premium + fees + margin) but only "
                      f"{available:,.2f} USDT is available")
         return base.model_copy(update=dict(
-            ok=error is None, error=error, venue_name=venue.display_name, data_source=q.source.value,
-            source_confidence=venue.source_confidence.value, symbol=q.symbol, qty_step=plan.qty_step,
-            min_qty=plan.min_qty, book_max_qty=plan.book_max_qty,
+            ok=error is None, error=error, fills_now=True, book_max_qty=plan.book_max_qty,
             max_affordable_qty=pm.single_max_affordable(plan, available),
             book_time=self.books.cached_at(q.source.value, q.symbol) if self.books else None,
             best_price=w.best, avg_price=w.vwap, worst_price=w.worst, levels_used=w.levels_used,
@@ -372,50 +405,154 @@ class PaperService:
             days_to_settle=float(plan.days_to_settle), warnings=plan.warnings,
         ))
 
-    async def open_single(self, account_id: str, req: ps.SingleOrderIn) -> int:
+    async def open_single(self, account_id: str, req: ps.SingleOrderIn) -> ps.OrderPlacedOut:
+        """Market order: fill now. Limit order: fill now if the book allows, else leave it pending."""
         now = utc_now()
-        plan = await self._single_plan(req, now)
-        q = plan.quote
+        try:
+            plan = await self._single_plan(req, now)
+        except pm.NotMarketable:
+            return ps.OrderPlacedOut(status="pending", order_id=await self._place_pending(account_id, req, now))
         async with self.sessionmaker() as session, session.begin():
             acc = await self._lock_account(session, account_id)
-            available = acc.cash_usdt - await self._blocked_margin(session, account_id)
-            if plan.required_usdt > available:
-                raise pm.PaperError(
-                    f"needs {plan.required_usdt:,.2f} USDT (premium + fees + margin) but only "
-                    f"{available:,.2f} USDT is available"
-                )
-            trade = PaperTrade(
-                account_id=account_id, opened_at=now, status="open", kind="single", venue_code=plan.venue_code,
-                pair_key=req.key, direction=req.side, asset=q.underlying, expiry_date=q.expiry.date(),
-                strike=q.strike, option_type=q.option_type, qty=plan.qty, expected_gross_unit=None,
-                expected_net_unit=None, expected_net_usd=None, expected_usdt=plan.expected_usdt,
-                gap_hours=0.0, gap_risk_1sigma=None,
-            )
-            session.add(trade)
-            await session.flush()
-            session.add(PaperLeg(
-                trade_id=trade.id, source=q.source.value, venue_code=plan.venue_code, symbol=q.symbol,
-                side=plan.side, underlying=q.underlying, strike=q.strike, option_type=q.option_type,
-                expiry=q.expiry, is_daily=q.is_daily,
-                delivery_fee_rate=q.delivery_fee_rate if q.source is DataSource.BYBIT else None,
-                qty=plan.qty, status="open", entry_price=plan.entry.price, entry_fee_usd=plan.entry.fee_usd,
-                entry_cash_usd=plan.entry.cash_usd, entry_index=plan.entry.index, margin_usdt=plan.margin_usd,
-            ))
-            acc.cash_usdt += plan.entry.cash_usd
-            trade_id = trade.id
+            available = acc.cash_usdt - await self._committed(session, account_id)
+            trade_id = await self._book_single(session, acc, plan, req.key, req.side, available, now)
         log.info("paper_single_opened", trade_id=trade_id, key=req.key, venue=req.venue, side=req.side,
-                 qty=str(plan.qty))
-        return trade_id
+                 qty=str(plan.qty), order_type=req.order_type)
+        return ps.OrderPlacedOut(status="filled", trade_id=trade_id)
+
+    @staticmethod
+    async def _book_single(
+        session: AsyncSession, acc: PaperAccount, plan: pm.SinglePlan, key: str, side: str, available: Decimal,
+        now: datetime,
+    ) -> int:
+        """Write one filled single-leg trade and move its cash (caller holds the account lock)."""
+        if plan.required_usdt > available:
+            raise pm.PaperError(
+                f"needs {plan.required_usdt:,.2f} USDT (premium + fees + margin) but only "
+                f"{available:,.2f} USDT is available"
+            )
+        q = plan.quote
+        trade = PaperTrade(
+            account_id=acc.id, opened_at=now, status="open", kind="single", venue_code=plan.venue_code,
+            pair_key=key, direction=side, asset=q.underlying, expiry_date=q.expiry.date(),
+            strike=q.strike, option_type=q.option_type, qty=plan.qty, expected_gross_unit=None,
+            expected_net_unit=None, expected_net_usd=None, expected_usdt=plan.expected_usdt,
+            gap_hours=0.0, gap_risk_1sigma=None,
+        )
+        session.add(trade)
+        await session.flush()
+        session.add(PaperLeg(
+            trade_id=trade.id, source=q.source.value, venue_code=plan.venue_code, symbol=q.symbol,
+            side=plan.side, underlying=q.underlying, strike=q.strike, option_type=q.option_type,
+            expiry=q.expiry, is_daily=q.is_daily,
+            delivery_fee_rate=q.delivery_fee_rate if q.source is DataSource.BYBIT else None,
+            qty=plan.qty, status="open", entry_price=plan.entry.price, entry_fee_usd=plan.entry.fee_usd,
+            entry_cash_usd=plan.entry.cash_usd, entry_index=plan.entry.index, margin_usdt=plan.margin_usd,
+        ))
+        acc.cash_usdt += plan.entry.cash_usd
+        return trade.id
+
+    async def _place_pending(self, account_id: str, req: ps.SingleOrderIn, now: datetime) -> int:
+        assert req.limit_price is not None
+        q, venue = self._contract(req.key, req.venue, now)
+        pm.check_qty(req.qty, q.lot_step, q.min_qty)
+        reserve = pm.limit_reserve(q, req.side, req.qty, req.limit_price, get_fee_profile(venue.code))
+        async with self.sessionmaker() as session, session.begin():
+            acc = await self._lock_account(session, account_id)
+            available = acc.cash_usdt - await self._committed(session, account_id)
+            if reserve > available:
+                raise pm.PaperError(
+                    f"needs {reserve:,.2f} USDT set aside but only {available:,.2f} USDT is available"
+                )
+            order = PaperOrder(
+                account_id=account_id, created_at=now, status="pending", contract_key=req.key,
+                venue_code=venue.code, source=q.source.value, symbol=q.symbol, side=req.side, qty=req.qty,
+                limit_price=req.limit_price, expiry=q.expiry, reserved_usdt=reserve,
+            )
+            session.add(order)
+            await session.flush()
+            order_id = order.id
+        log.info("paper_limit_pending", order_id=order_id, key=req.key, venue=venue.code, side=req.side,
+                 qty=str(req.qty), limit=str(req.limit_price))
+        return order_id
+
+    async def cancel_order(self, account_id: str, order_id: int) -> None:
+        async with self.sessionmaker() as session, session.begin():
+            await self._lock_account(session, account_id)
+            order = await session.get(PaperOrder, order_id, with_for_update=True)
+            if order is None or order.account_id != account_id:
+                raise PaperNotFound(str(order_id))
+            if order.status != "pending":
+                raise pm.PaperError(f"order is already {order.status}")
+            order.status, order.closed_at, order.note = "cancelled", utc_now(), "cancelled by you"
+
+    async def match_pending(self, account_ids: Collection[str] | None = None) -> int:
+        """Fill pending limit orders the market has reached; expire those whose contract expired.
+
+        ``account_ids`` limits the pass to those accounts (tests use it so they never touch real accounts).
+        """
+        now = utc_now()
+        snap = self.ingestion.snapshot if self.ingestion is not None else None
+        stmt = select(PaperOrder).where(PaperOrder.status == "pending").order_by(PaperOrder.created_at)
+        if account_ids is not None:
+            stmt = stmt.where(PaperOrder.account_id.in_(list(account_ids)))
+        async with self.sessionmaker() as session:
+            pending = list((await session.execute(stmt)).scalars())
+        filled = 0
+        for o in pending:
+            if o.expiry <= now:
+                await self._close_order(o.id, "expired", "contract expired before the price was reached", now)
+                continue
+            q = snap.quotes_by_symbol.get((o.source, o.symbol)) if snap else None
+            if q is None:
+                continue
+            # cheap pre-check on the scan's top of book before fetching the live book
+            touch = q.ask if o.side == "buy" else q.bid
+            if touch is None or (touch > o.limit_price if o.side == "buy" else touch < o.limit_price):
+                continue
+            req = ps.SingleOrderIn(key=o.contract_key, venue=o.venue_code, side=o.side, qty=o.qty,  # type: ignore[arg-type]
+                                   order_type="limit", limit_price=o.limit_price)
+            try:
+                plan = await self._single_plan(req, now, resting=True)
+            except pm.PaperError:
+                continue  # not enough size at the price yet, or the book is unavailable: try again later
+            try:
+                async with self.sessionmaker() as session, session.begin():
+                    acc = await self._lock_account(session, o.account_id)
+                    order = await session.get(PaperOrder, o.id, with_for_update=True)
+                    if order is None or order.status != "pending":
+                        continue
+                    # its own reserve is released by the fill, so it counts as available here
+                    available = acc.cash_usdt - await self._committed(session, o.account_id) + order.reserved_usdt
+                    trade_id = await self._book_single(session, acc, plan, o.contract_key, o.side, available, now)
+                    order.status, order.closed_at, order.trade_id = "filled", now, trade_id
+                    order.note = f"filled at {o.limit_price.normalize():f} (maker fee)"
+                filled += 1
+                log.info("paper_limit_filled", order_id=o.id, trade_id=trade_id)
+            except pm.PaperError as exc:
+                log.info("paper_limit_skipped", order_id=o.id, reason=str(exc)[:200])
+        return filled
+
+    async def _close_order(self, order_id: int, status: str, note: str, now: datetime) -> None:
+        async with self.sessionmaker() as session, session.begin():
+            order = await session.get(PaperOrder, order_id, with_for_update=True)
+            if order is not None and order.status == "pending":
+                order.status, order.closed_at, order.note = status, now, note
 
     # ---- settlement ------------------------------------------------------------
-    async def settle_due(self) -> int:
-        """Settle every open leg whose expiry has passed (each leg at its own venue's settlement)."""
+    async def settle_due(self, account_ids: Collection[str] | None = None) -> int:
+        """Settle every open leg whose expiry has passed (each leg at its own venue's settlement).
+
+        ``account_ids`` limits the pass to those accounts (tests use it so they never touch real accounts).
+        """
         async with self._lock:
             now = utc_now()
+            stmt = select(PaperLeg).where(PaperLeg.status == "open", PaperLeg.expiry <= now - DELTA_GRACE)
+            if account_ids is not None:
+                stmt = stmt.join(PaperTrade, PaperTrade.id == PaperLeg.trade_id).where(
+                    PaperTrade.account_id.in_(list(account_ids)))
             async with self.sessionmaker() as session:
-                due = list((await session.execute(
-                    select(PaperLeg).where(PaperLeg.status == "open", PaperLeg.expiry <= now - DELTA_GRACE)
-                )).scalars())
+                due = list((await session.execute(stmt)).scalars())
             values: dict[tuple, tuple[Decimal, Decimal, str] | None] = {}
             settled = 0
             for leg in due:
@@ -517,6 +654,10 @@ class PaperService:
                 .order_by(PaperTrade.closed_at.desc())
             )).scalars())
             legs = await _legs(session, [t.id for t in open_trades + closed_trades])
+            orders = list((await session.execute(
+                select(PaperOrder).where(PaperOrder.account_id == account_id)
+                .order_by(PaperOrder.created_at.desc()).limit(ORDERS_SHOWN)
+            )).scalars())
 
         margin = sum((lg.margin_usdt for t in open_trades for lg in legs.get(t.id, []) if lg.status == "open"), ZERO)
         open_out = [self._trade_out(t, legs.get(t.id, []), snap, now) for t in open_trades]
@@ -543,6 +684,9 @@ class PaperService:
             realized_pairs_usdt=sum((t.realized_usdt or ZERO for t in closed_trades if t.kind == "pair"), ZERO),
             unrealized_usdt=unrealized, fees_usd=fees,
         )
+        pending = [o for o in orders if o.status == "pending"]
+        reserved = sum((o.reserved_usdt for o in pending), ZERO)
+        venues = _venue_summaries(open_out + closed_out, pending)
         pnl = equity - acc.starting_usdt
         notes = [
             "Simulated fills at the best bid/ask of the latest scan; real orders can slip or be rejected.",
@@ -555,8 +699,11 @@ class PaperService:
         return ps.PaperAccountOut(
             id=acc.id, created_at=acc.created_at, reset_at=acc.reset_at, resets=acc.resets,
             starting_usdt=acc.starting_usdt, cash_usdt=acc.cash_usdt, margin_usdt=margin,
-            available_usdt=acc.cash_usdt - margin, open_value_usdt=open_value, equity_usdt=equity, pnl_usdt=pnl,
-            pnl_pct=float(pnl / acc.starting_usdt * 100) if acc.starting_usdt else 0.0,
+            available_usdt=acc.cash_usdt - margin - reserved, open_value_usdt=open_value, equity_usdt=equity,
+            pnl_usdt=pnl, pnl_pct=float(pnl / acc.starting_usdt * 100) if acc.starting_usdt else 0.0,
+            reserved_usdt=reserved, venues=venues,
+            pending_orders=[_order_out(o, snap) for o in pending],
+            recent_orders=[_order_out(o, None) for o in orders if o.status != "pending"],
             stats=stats, open_trades=open_out,
             closed_trades=closed_out[:CLOSED_SHOWN], notes=notes, generated_at=now,
         )
@@ -658,6 +805,48 @@ def _finalize(trade: PaperTrade, legs: list[PaperLeg]) -> None:
     trade.close_reason = "settled" if kinds == {"settled"} else "manual" if kinds == {"closed"} else "mixed"
     trade.closed_at = max(lg.exit_at for lg in legs if lg.exit_at is not None)
     trade.realized_usdt = sum((lg.entry_cash_usd + (lg.exit_cash_usd or ZERO) for lg in legs), ZERO)
+
+
+def _order_out(o: PaperOrder, snap) -> ps.PaperOrderOut:
+    v = get_venue(o.venue_code)
+    q: OptionQuote | None = snap.quotes_by_symbol.get((o.source, o.symbol)) if snap else None
+    return ps.PaperOrderOut(
+        id=o.id, created_at=o.created_at, status=o.status, contract_key=o.contract_key, venue_code=o.venue_code,
+        venue_name=v.display_name, data_source=o.source, symbol=o.symbol, side=o.side, qty=o.qty,
+        limit_price=o.limit_price, expiry=o.expiry, reserved_usdt=o.reserved_usdt, closed_at=o.closed_at,
+        trade_id=o.trade_id, note=o.note, best_bid=q.bid if q else None, best_ask=q.ask if q else None,
+    )
+
+
+def _venue_summaries(trades: list[ps.PaperTradeOut], pending: list[PaperOrder]) -> list[ps.VenueSummaryOut]:
+    """Per exchange: open legs, quantities, margin, unrealised/realised P&L, fees and pending orders."""
+    acc: dict[str, dict] = {}
+
+    def slot(code: str, source: str) -> dict:
+        return acc.setdefault(code, dict(
+            venue_code=code, venue_name=get_venue(code).display_name, data_source=source, open_positions=0,
+            long_qty=ZERO, short_qty=ZERO, margin_usdt=ZERO, unrealized_usdt=ZERO, realized_usdt=ZERO,
+            fees_usdt=ZERO, pending_orders=0, reserved_usdt=ZERO,
+        ))
+
+    for t in trades:
+        for lg in t.legs:
+            v = slot(lg.venue_code, lg.data_source)
+            v["fees_usdt"] += lg.entry_fee_usd + (lg.exit_fee_usd or ZERO)
+            if lg.status == "open":
+                v["open_positions"] += 1
+                v["long_qty" if lg.side == "long" else "short_qty"] += lg.qty
+                v["margin_usdt"] += lg.margin_usdt
+                if lg.now_cash_usd is not None:
+                    v["unrealized_usdt"] += lg.entry_cash_usd + lg.now_cash_usd
+            else:
+                v["realized_usdt"] += lg.entry_cash_usd + (lg.exit_cash_usd or ZERO)
+    for o in pending:
+        v = slot(o.venue_code, o.source)
+        v["pending_orders"] += 1
+        v["reserved_usdt"] += o.reserved_usdt
+    order = {"delta_india": 0, "coinswitch": 1, "shark_exchange": 2, "coindcx": 3}
+    return [ps.VenueSummaryOut(**v) for _, v in sorted(acc.items(), key=lambda kv: order.get(kv[0], 9))]
 
 
 def _fill_out(f: pm.Fill) -> ps.FillOut:

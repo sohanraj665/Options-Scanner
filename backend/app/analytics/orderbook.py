@@ -10,6 +10,9 @@ walks the bids downwards:
     slippage    = |vwap - best price|                            per unit
     spread      = best ask - best bid;   spread %  = spread / mid x 100
     imbalance   = (bid size - ask size) / (bid size + ask size)  in [-1, 1]
+
+A limit price restricts the walk to levels at or better than it (buy: price <= limit, sell:
+price >= limit), so a limit order never fills worse than the price the user typed.
 """
 
 from dataclasses import dataclass
@@ -101,9 +104,13 @@ def stats(bids: list[OrderBookLevel], asks: list[OrderBookLevel]) -> BookStats:
     )
 
 
-def walk(bids: list[OrderBookLevel], asks: list[OrderBookLevel], side: str, qty: Decimal) -> Walk:
-    """Fill a market order of `qty` against the book: "buy" takes asks, "sell" takes bids."""
+def walk(
+    bids: list[OrderBookLevel], asks: list[OrderBookLevel], side: str, qty: Decimal, limit: Decimal | None = None,
+) -> Walk:
+    """Fill `qty` against the book ("buy" takes asks, "sell" takes bids), optionally only up to `limit`."""
     levels = sort_side(asks if side == "buy" else bids, "ask" if side == "buy" else "bid")
+    if limit is not None:
+        levels = [lv for lv in levels if (lv.price <= limit if side == "buy" else lv.price >= limit)]
     left = qty
     cost = ZERO
     used = 0

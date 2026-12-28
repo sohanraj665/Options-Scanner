@@ -8,7 +8,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.scanner import Num, OptNum
 
@@ -36,10 +36,71 @@ class SingleOrderIn(BaseModel):
     venue: Literal["delta_india", "coinswitch", "shark_exchange", "coindcx"]
     side: Literal["buy", "sell"]
     qty: Decimal = Field(gt=0)
+    # market: fill now against the book. limit: never worse than limit_price; fills now if the book
+    # allows, otherwise waits as a pending order until the market reaches it (or it is cancelled).
+    order_type: Literal["market", "limit"] = "market"
+    limit_price: Decimal | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def _limit_needs_price(self):
+        if self.order_type == "limit" and self.limit_price is None:
+            raise ValueError("a limit order needs limit_price")
+        if self.order_type == "market":
+            self.limit_price = None
+        return self
+
+
+class OrderPlacedOut(BaseModel):
+    status: Literal["filled", "pending"]
+    trade_id: int | None = None  # when filled
+    order_id: int | None = None  # when pending
+
+
+class PaperOrderOut(BaseModel):
+    id: int
+    created_at: datetime
+    status: str
+    contract_key: str
+    venue_code: str
+    venue_name: str
+    data_source: str
+    symbol: str
+    side: str
+    qty: Num
+    limit_price: Num
+    expiry: datetime
+    reserved_usdt: Num
+    closed_at: datetime | None
+    trade_id: int | None
+    note: str | None
+    # live context for pending orders
+    best_bid: OptNum = None
+    best_ask: OptNum = None
+
+
+class VenueSummaryOut(BaseModel):
+    """Everything the account holds on one exchange (pair legs and single legs alike)."""
+
+    venue_code: str
+    venue_name: str
+    data_source: str
+    open_positions: int
+    long_qty: Num
+    short_qty: Num
+    margin_usdt: Num
+    unrealized_usdt: Num  # open legs, if closed now
+    realized_usdt: Num  # closed / settled legs
+    fees_usdt: Num
+    pending_orders: int
+    reserved_usdt: Num
 
 
 class SinglePreviewOut(BaseModel):
     key: str
+    order_type: str = "market"
+    limit_price: OptNum = None
+    fills_now: bool | None = None  # limit orders: False = would wait as a pending order
+    reserved_usdt: OptNum = None  # pending limit order: set aside from the wallet
     venue_code: str
     venue_name: str | None = None
     data_source: str | None = None
@@ -202,7 +263,11 @@ class PaperAccountOut(BaseModel):
     equity_usdt: Num
     pnl_usdt: Num
     pnl_pct: float
+    reserved_usdt: Num  # set aside for pending limit orders (already excluded from available)
     stats: PaperStatsOut
+    venues: list[VenueSummaryOut]
+    pending_orders: list[PaperOrderOut]
+    recent_orders: list[PaperOrderOut]  # filled / cancelled / expired, newest first
     open_trades: list[PaperTradeOut]
     closed_trades: list[PaperTradeOut]
     notes: list[str]

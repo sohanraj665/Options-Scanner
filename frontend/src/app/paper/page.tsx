@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
-import { Empty, ErrorBanner, InfoTip, PageHeader, StatCard, Th } from "@/components/ui-bits";
+import { Empty, ErrorBanner, InfoTip, PageHeader, Segmented, StatCard, Th } from "@/components/ui-bits";
 import { DASH, countdown, daysLeft, num, pct, pnlClass, qty, secondsUntil, utcDateTime } from "@/lib/format";
 import {
   postJson,
@@ -15,6 +15,7 @@ import {
   usePaperAccountId,
   type PaperAccount,
   type PaperLeg,
+  type PaperOrder,
   type PaperTrade,
 } from "@/lib/paper";
 import { useNow, usePoll } from "@/lib/use-poll";
@@ -31,8 +32,27 @@ export default function PaperTradingPage() {
   );
   const formulas = usePoll<{ formulas: Record<string, string> }>("/api/v1/paper/methodology", 0);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<number | "reset" | null>(null);
+  const [busy, setBusy] = useState<number | string | null>(null);
+  const [venueFilter, setVenueFilter] = useState<string>("all");
   const a = poll.data;
+  const shownTrades =
+    a && venueFilter !== "all"
+      ? a.open_trades.filter((t) => t.legs.some((l) => l.venue_code === venueFilter))
+      : (a?.open_trades ?? []);
+
+  const cancelOrder = async (o: PaperOrder) => {
+    if (!account.id) return;
+    setBusy(`order-${o.id}`);
+    setActionError(null);
+    try {
+      await postJson(`/api/v1/paper/accounts/${account.id}/orders/${o.id}/cancel`);
+      setRefresh((n) => n + 1);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const closeTrade = async (t: PaperTrade) => {
     if (!account.id) return;
@@ -71,7 +91,8 @@ export default function PaperTradingPage() {
           id: "paper",
           steps: [
             <>Trade a <b>pair</b> from the <Link className="link" href="/scanner">Cross Scanner</Link> drawer, or open the <Link className="link" href="/trade">Order Book &amp; Trade</Link> page to <b>buy or sell on one exchange at a time</b> (e.g. short on Delta, long on CoinSwitch as two separate trades).</>,
-            <>The trade fills at the <b>live executable prices</b> (buy at ask, sell at bid), with venue fees + GST, all in USDT.</>,
+            <>The trade fills at the <b>live executable prices</b> (buy at ask, sell at bid), with venue fees + GST, all in USDT. On the Order Book page you can also set <b>your own price</b> with a limit order: it waits until the market reaches it.</>,
+            <>The <b>By exchange</b> cards show what you hold on each exchange separately: positions, quantities, margin, unrealised and realised P&amp;L, pending orders.</>,
             <>Open trades are marked to market every few seconds. You can <b>close</b> them early or let them <b>settle</b> automatically at expiry.</>,
             <>Your account lives in this browser only. <b>Reset</b> any time to start again with 5,000 USDT.</>,
           ],
@@ -112,7 +133,7 @@ export default function PaperTradingPage() {
             />
             <StatCard label="Cash" value={<Amount text={usdt(a.cash_usdt)} />} sub="after every premium, fee and payoff" />
             <StatCard label="Margin blocked" value={<Amount text={usdt(a.margin_usdt)} />} sub="short legs · Bybit options formula" />
-            <StatCard label="Available" value={<Amount text={usdt(a.available_usdt)} />} sub="cash − blocked margin" />
+            <StatCard label="Available" value={<Amount text={usdt(a.available_usdt)} />} sub={a.reserved_usdt > 0 ? `after margin and ${usdt(a.reserved_usdt)} reserved` : "cash − blocked margin"} />
             <StatCard
               label="Closed trades"
               value={a.stats.closed ? `${a.stats.winners} / ${a.stats.closed} won` : DASH}
@@ -127,9 +148,44 @@ export default function PaperTradingPage() {
             in USDT; Delta Exchange India quotes options in USD, counted 1:1 as USDT (no conversion cost is modelled).
           </p>
 
+          {a.venues.length > 0 && (
+            <section>
+              <h2 className="mb-2 flex items-center gap-1 text-sm font-semibold">
+                By exchange <InfoTip term="venue_pnl" />
+              </h2>
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {a.venues.map((v) => (
+                  <VenueCard key={v.venue_code} v={v} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {a.pending_orders.length > 0 && (
+            <section>
+              <h2 className="mb-2 flex items-center gap-1 text-sm font-semibold">
+                Pending limit orders ({a.pending_orders.length}) <InfoTip term="limit_order" /> <InfoTip term="reserved" />
+              </h2>
+              <OrdersTable orders={a.pending_orders} onCancel={cancelOrder} busy={busy} />
+            </section>
+          )}
+
           <section>
-            <h2 className="mb-2 text-sm font-semibold">Open positions ({a.open_trades.length})</h2>
-            {a.open_trades.length === 0 ? (
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">Open positions ({shownTrades.length})</h2>
+              {a.venues.filter((v) => v.open_positions > 0).length > 1 && (
+                <Segmented
+                  label="Filter open positions by exchange"
+                  value={venueFilter}
+                  onChange={setVenueFilter}
+                  options={[
+                    { value: "all", label: "All" },
+                    ...a.venues.filter((v) => v.open_positions > 0).map((v) => ({ value: v.venue_code, label: v.venue_name })),
+                  ]}
+                />
+              )}
+            </div>
+            {shownTrades.length === 0 ? (
               <Empty>
                 No open paper trades. Trade a pair from the <Link href="/scanner" className="underline">Cross Scanner</Link>{" "}
                 (&quot;Place paper trade&quot;), or buy / sell on one exchange at a time from the{" "}
@@ -137,7 +193,7 @@ export default function PaperTradingPage() {
               </Empty>
             ) : (
               <div className="space-y-3">
-                {a.open_trades.map((t) => (
+                {shownTrades.map((t) => (
                   <TradeCard key={t.id} t={t} onClose={() => closeTrade(t)} busy={busy === t.id} />
                 ))}
               </div>
@@ -152,6 +208,13 @@ export default function PaperTradingPage() {
               <ClosedTable trades={a.closed_trades} />
             )}
           </section>
+
+          {a.recent_orders.some((o) => o.status !== "pending") && (
+            <section>
+              <h2 className="mb-2 text-sm font-semibold">Limit order history</h2>
+              <OrdersTable orders={a.recent_orders.filter((o) => o.status !== "pending")} />
+            </section>
+          )}
 
           <section className="grid gap-4 lg:grid-cols-2">
             <div>
@@ -398,6 +461,137 @@ function ClosedRow({ t, expanded, onToggle }: { t: PaperTrade; expanded: boolean
         </tr>
       )}
     </>
+  );
+}
+
+/** Series colour of the data source behind a venue (Delta blue, Bybit-backed orange). */
+const sourceDot = (source: string) => (source === "delta_india" ? "bg-series-delta" : "bg-series-venue");
+
+/** One exchange's slice of the shared wallet. */
+function VenueCard({ v }: { v: PaperAccount["venues"][number] }) {
+  return (
+    <div className="surface p-3">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-sm font-semibold">
+          <span className={cn("size-2.5 rounded-full", sourceDot(v.data_source))} aria-hidden />
+          {v.venue_name}
+        </div>
+        <span className="text-muted-foreground text-[11px]">
+          {v.data_source === "bybit" ? "Bybit data" : "own data"}
+        </span>
+      </div>
+      <dl className="grid grid-cols-3 gap-x-3 gap-y-1.5 text-xs">
+        <Kv k="Open legs" v={String(v.open_positions)} />
+        <Kv k="Long qty" v={qty(v.long_qty)} />
+        <Kv k="Short qty" v={qty(v.short_qty)} />
+        <Kv k="Margin" v={usdt(v.margin_usdt)} />
+        <Kv k="Unrealised" v={signedUsdt(v.unrealized_usdt)} cls={pnlClass(v.unrealized_usdt)} />
+        <Kv k="Realised" v={signedUsdt(v.realized_usdt)} cls={pnlClass(v.realized_usdt)} />
+        <Kv k="Fees paid" v={usdt(v.fees_usdt)} />
+        <Kv k="Pending orders" v={String(v.pending_orders)} />
+        <Kv k="Reserved" v={usdt(v.reserved_usdt)} />
+      </dl>
+    </div>
+  );
+}
+
+function Kv({ k, v, cls }: { k: string; v: string; cls?: string }) {
+  return (
+    <div>
+      <dt className="text-muted-foreground text-[10px]">{k}</dt>
+      <dd className={cn("font-medium tabular-nums", cls)}>{v}</dd>
+    </div>
+  );
+}
+
+const ORDER_STATUS: Record<PaperOrder["status"], string> = {
+  pending: "waiting",
+  filled: "filled",
+  cancelled: "cancelled",
+  expired: "expired",
+};
+
+/** Limit orders: pending ones (with Cancel) or the history. */
+function OrdersTable({
+  orders,
+  onCancel,
+  busy,
+}: {
+  orders: PaperOrder[];
+  onCancel?: (o: PaperOrder) => void;
+  busy?: number | string | null;
+}) {
+  return (
+    <div className="surface overflow-x-auto">
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>Order</th>
+            <th>Exchange</th>
+            <th>Side</th>
+            <th className="text-right">Qty</th>
+            <th className="text-right">Limit</th>
+            {onCancel ? (
+              <th className="text-right">Market now</th>
+            ) : (
+              <th>Result</th>
+            )}
+            {onCancel && <th className="text-right">Reserved</th>}
+            <th>Placed</th>
+            {onCancel && <th />}
+          </tr>
+        </thead>
+        <tbody>
+          {orders.map((o) => {
+            const [asset, expiry, strike, type] = o.contract_key.split("|");
+            const touch = o.side === "buy" ? o.best_ask : o.best_bid;
+            return (
+              <tr key={o.id}>
+                <td>
+                  #{o.id} {asset} {num(Number(strike))} {type} · {expiry}
+                </td>
+                <td>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className={cn("size-2 rounded-full", sourceDot(o.data_source))} aria-hidden />
+                    {o.venue_name}
+                  </span>
+                </td>
+                <td className={o.side === "buy" ? "text-profit" : "text-loss"}>{o.side === "buy" ? "Buy" : "Sell"}</td>
+                <td className="text-right">{qty(o.qty)}</td>
+                <td className="text-right">{num(o.limit_price, 4)}</td>
+                {onCancel ? (
+                  <td className="text-right">
+                    {num(touch)}
+                    <div className="text-muted-foreground text-[10px]">best {o.side === "buy" ? "ask" : "bid"}</div>
+                  </td>
+                ) : (
+                  <td>
+                    <Badge variant={o.status === "filled" ? "secondary" : "outline"}>{ORDER_STATUS[o.status]}</Badge>{" "}
+                    <span className="text-muted-foreground text-[11px]">
+                      {o.trade_id ? `trade #${o.trade_id}` : (o.note ?? "")}
+                    </span>
+                  </td>
+                )}
+                {onCancel && <td className="text-right">{usdt(o.reserved_usdt)}</td>}
+                <td className="text-muted-foreground text-xs">{utcDateTime(o.created_at)}</td>
+                {onCancel && (
+                  <td className="text-right">
+                    <button
+                      type="button"
+                      className="btn btn-secondary h-7 px-2 text-xs"
+                      disabled={busy === `order-${o.id}`}
+                      onClick={() => onCancel(o)}
+                    >
+                      Cancel
+                    </button>
+                  </td>
+                )}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

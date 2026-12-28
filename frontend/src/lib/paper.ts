@@ -59,8 +59,14 @@ export type Preview = {
 
 /** Single-leg order on one venue, priced against its live order book. */
 export type OrderVenue = "delta_india" | "coinswitch" | "shark_exchange" | "coindcx";
+export type OrderType = "market" | "limit";
 export type SinglePreview = {
   key: string;
+  order_type: OrderType;
+  limit_price: number | null;
+  /** Limit orders: false = the book cannot fill it now, so it would wait as a pending order. */
+  fills_now: boolean | null;
+  reserved_usdt: number | null;
   venue_code: OrderVenue;
   venue_name: string | null;
   data_source: string | null;
@@ -91,6 +97,46 @@ export type SinglePreview = {
   settles_at: string | null;
   days_to_settle: number | null;
   warnings: string[];
+};
+
+export type OrderPlaced = { status: "filled" | "pending"; trade_id: number | null; order_id: number | null };
+
+/** A limit order (pending, filled, cancelled or expired). */
+export type PaperOrder = {
+  id: number;
+  created_at: string;
+  status: "pending" | "filled" | "cancelled" | "expired";
+  contract_key: string;
+  venue_code: string;
+  venue_name: string;
+  data_source: string;
+  symbol: string;
+  side: "buy" | "sell";
+  qty: number;
+  limit_price: number;
+  expiry: string;
+  reserved_usdt: number;
+  closed_at: string | null;
+  trade_id: number | null;
+  note: string | null;
+  best_bid: number | null;
+  best_ask: number | null;
+};
+
+/** Everything the account holds on one exchange. */
+export type VenueSummary = {
+  venue_code: string;
+  venue_name: string;
+  data_source: string;
+  open_positions: number;
+  long_qty: number;
+  short_qty: number;
+  margin_usdt: number;
+  unrealized_usdt: number;
+  realized_usdt: number;
+  fees_usdt: number;
+  pending_orders: number;
+  reserved_usdt: number;
 };
 
 export type PaperLeg = {
@@ -178,6 +224,7 @@ export type PaperAccount = {
   starting_usdt: number;
   cash_usdt: number;
   margin_usdt: number;
+  reserved_usdt: number;
   available_usdt: number;
   open_value_usdt: number;
   equity_usdt: number;
@@ -186,6 +233,9 @@ export type PaperAccount = {
   stats: PaperStats;
   open_trades: PaperTrade[];
   closed_trades: PaperTrade[];
+  venues: VenueSummary[];
+  pending_orders: PaperOrder[];
+  recent_orders: PaperOrder[];
   notes: string[];
   generated_at: string;
 };

@@ -13,6 +13,7 @@ we cannot tell whether an opportunity really ended.
 
 import asyncio
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -68,6 +69,8 @@ class IngestionService:
         self.tickers: dict[Key, NormalizedTicker] = {}
         self.status = {a.data_source.value: SourceStatus(a.data_source.value) for a in adapters}
         self.snapshot: ScanSnapshot | None = None
+        # recent snapshots, newest last: the free plan sees the scanner with a delay
+        self.history: deque[ScanSnapshot] = deque(maxlen=40)
         self.next_refresh_at: datetime | None = None
         self.instrument_ids: dict[Key, int] = {}
 
@@ -107,11 +110,22 @@ class IngestionService:
             self.next_refresh_at = utc_now() + timedelta(seconds=delay)
             await asyncio.sleep(delay)
 
+    def snapshot_delayed(self, delay_s: float, now: datetime) -> ScanSnapshot | None:
+        """Newest snapshot at least `delay_s` old (the live one when delay_s is 0)."""
+        if delay_s <= 0:
+            return self.snapshot
+        cutoff = now.timestamp() - delay_s
+        for snap in reversed(self.history):
+            if snap.generated_at.timestamp() <= cutoff:
+                return snap
+        return None
+
     # ---- one cycle -------------------------------------------------------------
     async def run_cycle(self) -> None:
         ok = await asyncio.gather(*(self._refresh_source(a) for a in self.adapters))
         now = utc_now()
         self.snapshot = await asyncio.to_thread(run_scan, dict(self.instruments), dict(self.tickers), now)
+        self.history.append(self.snapshot)
         await self._track(self.snapshot, now, all(ok))
         log.info(
             "scan_complete",

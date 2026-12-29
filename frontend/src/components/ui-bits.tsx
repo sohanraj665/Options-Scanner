@@ -3,6 +3,7 @@
 import { AlertTriangle, ChevronDown, Info, Lightbulb, type LucideIcon } from "lucide-react";
 import { useId } from "react";
 
+import { parseUpgrade, UpgradeNotice } from "@/components/plan-bits";
 import { Badge } from "@/components/ui/badge";
 import type { CrossRow, MarketStatus } from "@/lib/api";
 import { FLAG_INFO, timeAgo } from "@/lib/format";
@@ -378,6 +379,7 @@ export function RiskBadge({ level }: { level: RiskLevel }) {
 
 export function ErrorBanner({ error }: { error: string | null }) {
   if (!error) return null;
+  if (parseUpgrade(error)) return <UpgradeNotice raw={error} />;
   const f = friendlyError(error);
   return (
     <div role="alert" className="border-loss/40 bg-loss/10 mb-4 flex gap-3 rounded-xl border px-4 py-3 text-sm">

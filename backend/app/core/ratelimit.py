@@ -84,6 +84,10 @@ def default_rules() -> list[Rule]:
         Rule("paper_new_account", "POST", "/api/v1/paper/accounts", limit=20, window_s=3600, exact=True),
         Rule("paper_new_account_all", "POST", "/api/v1/paper/accounts", limit=1000, window_s=3600,
              per_client=False, exact=True),
+        # Guessing passwords: a handful of tries per minute per client.
+        Rule("auth_login", "POST", "/api/v1/auth/login", limit=10, window_s=60, exact=True),
+        Rule("auth_signup", "POST", "/api/v1/auth/signup", limit=10, window_s=3600, exact=True),
+        Rule("billing_checkout", "POST", "/api/v1/billing/checkout", limit=20, window_s=3600, exact=True),
         Rule("post", "POST", "/api/", limit=120, window_s=60),
         Rule("read", "*", "/api/", limit=1200, window_s=60),
     ]

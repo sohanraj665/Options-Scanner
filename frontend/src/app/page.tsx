@@ -19,6 +19,7 @@ import {
 import Link from "next/link";
 import { useState } from "react";
 
+import { PlanBanner } from "@/components/plan-bits";
 import { CrossDetailDrawer } from "@/components/cross-detail";
 import { SystemStatus } from "@/components/system-status";
 import { Badge } from "@/components/ui/badge";
@@ -130,6 +131,7 @@ export default function Dashboard() {
       )}
 
       <ErrorBanner error={status.error ?? cross.error} />
+      <PlanBanner view={cross.data} />
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatCard

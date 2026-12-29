@@ -36,6 +36,23 @@ services:
       # The free instance has 0.1 CPU; one scan takes ~0.6 s of a full core.
       - key: SCAN_INTERVAL_SECONDS
         value: "20"
+      # Accounts, plans, payments, alerts. Secrets are set in the Render dashboard (sync: false).
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: PLANS_ENFORCED
+        value: "false"
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: PUBLIC_SITE_URL
+        sync: false
 
   - type: keyvalue
     name: options-scanner-redis

@@ -15,6 +15,8 @@ The project moves in user-approved phases:
 
 4. Paper trading (requested by the user): a virtual 5,000 USDT wallet for practising Cross Scanner pairs. Built.
 
+5. Accounts, plans, payments, alerts (approved by the user): email + password login, Free / Pro / Elite plans, Razorpay billing, Telegram alerts. Built.
+
 Do not start the next phase without explicit approval.
 
 ## Platform map
@@ -34,8 +36,14 @@ Do not start the next phase without explicit approval.
   - All-in costs (`app/analytics/costs.py`): opening fees + closing fees (early-close fee or settlement fee) + slippage, per exchange → gross, net, net ROI. The scanner drawer walks both live books per size (`CrossDetail.costs`, ladder); paper trades store slippage per leg (`entry_slippage_usd` / `exit_slippage_usd`, migration 0007) and return `costs` (closed) or `costs_if_closed_now` / `costs_if_held` (open), plus `stats.costs_closed`.
   - Leverage on sells (`short_leverage` in `margin.py`, migration 0008): position value = index × qty; the exchange margin formula is the minimum, so max leverage = position value ÷ minimum margin; a chosen leverage L posts max(position value ÷ L, minimum) (above the max it is capped with a warning). The preview returns position value, margin, max/effective leverage, the underlying price at expiry where the loss equals the margin, and max loss (puts; calls unlimited). Leverage is stored on the leg and on pending orders.
   - Two kinds of paper trade (`paper_trades.kind`): `pair` (Cross Scanner pair, top-of-book fills from the scan) and `single` (one leg on one venue, filled by walking that venue's live order book; closing walks the opposite side). One shared USDT wallet funds both.
+- Accounts and plans (Phase 5):
+  - Login is email + password (`app/core/security.py`: scrypt, sha256 session-token hashes); the session is the httpOnly cookie `aip_session` (`app/api/deps.py`, `app/services/auth.py`). Frontend fetches use `credentials: "include"`.
+  - Plans live in `app/core/plans.py`. Free = scanners delayed `FREE_DELAY_S` (from `IngestionService.history`) + BTC only; Pro = live, every asset, order books/single-leg paper orders/costs; Elite = Pro + alerts. With `PLANS_ENFORCED=false` visitors get Pro and signed-in users Elite. A 402 `upgrade_required:<plan>: ...` is what the frontend turns into an upgrade notice.
+  - Billing (`app/services/billing.py`): Razorpay orders server to server, Checkout in the browser, activation through `/verify` (HMAC of `order|payment` with the key secret) or the webhook (HMAC of the raw body), idempotent; a period is 30/365 days and stacks after the current one. Prices in paise.
+  - Alerts (`app/analytics/alerts.py` pure, `app/services/alerts.py`): rules match the scanner's own `cross_view` rows after each scan (cooldown per rule+pair+direction, max 3 per rule per scan), stored as `alert_events` and sent by the Telegram bot (`app/services/telegram.py`, long polling, `/start <code>` links a chat).
+  - Razorpay and Telegram secrets are site billing/notification credentials from env, never exchange keys; nothing here places orders.
 - Live order books: `app/services/orderbook.py` fetches public depth on demand for instruments the ingestion service already knows, shared between viewers through a ~1.5 s cache (`ORDERBOOK_CACHE_SECONDS`); maths in `app/analytics/orderbook.py` (ladder, spread, depth, imbalance, VWAP walk); routes in `app/api/orderbook.py`.
-- Frontend pages: `/` dashboard, `/scanner`, `/persistence`, `/trade` (order books + single-leg paper orders), `/paper`, `/strategies`, `/chain`, `/forwards`, `/guide`, `/methodology`. Plain-language help: every page has a `PageHeader` help panel, column headers use `Th`/`InfoTip` fed by `lib/glossary.ts`, and errors go through `lib/friendly-error.ts`. Brand violet (`--brand`) is for UI chrome only, never for chart series. The venue selector (CoinSwitch / Shark / CoinDCX) is global (`components/venue-context.tsx`).
+- Frontend pages: `/` dashboard, `/scanner`, `/persistence`, `/trade` (order books + single-leg paper orders), `/paper`, `/strategies`, `/chain`, `/forwards`, `/pricing`, `/alerts`, `/account`, `/login`, `/signup`, `/guide`, `/methodology`. Plain-language help: every page has a `PageHeader` help panel, column headers use `Th`/`InfoTip` fed by `lib/glossary.ts`, and errors go through `lib/friendly-error.ts`. Brand violet (`--brand`) is for UI chrome only, never for chart series. The venue selector (CoinSwitch / Shark / CoinDCX) is global (`components/venue-context.tsx`).
 - Chart colours follow the data-viz reference palette (dark steps): Delta = `#338ced`, Bybit-backed venue = `#e76624`. Keep that mapping on every chart.
 
 - Render: `render.yaml` + `Dockerfile.render` builds one service in which FastAPI serves the static export (`FRONTEND_DIR`, mounted last) next to the API; `SNAPSHOT_RETENTION_HOURS` prunes snapshots on small databases; `DATABASE_URL` in `postgres://` form is normalised to asyncpg.

@@ -38,10 +38,12 @@ def _snapshot() -> ScanSnapshot:
 async def market_client(client):
     app = client._transport.app  # type: ignore[attr-defined]
     tracker = EpisodeTracker()
-    app.state.ingestion = SimpleNamespace(
+    fake = SimpleNamespace(
         snapshot=_snapshot(), next_refresh_at=NOW, scan_interval_s=10.0, status={}, instruments={},
         tracker=tracker,
     )
+    fake.snapshot_delayed = lambda delay_s, now: fake.snapshot if delay_s <= 0 else None
+    app.state.ingestion = fake
     yield client
     app.state.ingestion = None
 

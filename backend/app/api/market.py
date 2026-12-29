@@ -11,12 +11,15 @@ from sqlalchemy import select
 from app.analytics.engine import ScanSnapshot
 from app.analytics.fees import FEE_PROFILES
 from app.analytics.persistence import summarize
+from app.api.deps import ViewerDep
+from app.core import plans
 from app.core.timeutil import utc_now
 from app.ingestion.service import IngestionService
 from app.models.instrument import Instrument
 from app.models.market_snapshot import MarketSnapshot
 from app.schemas import scanner as s
 from app.services import views
+from app.services.auth import Viewer
 from app.services.persistence import load_episodes
 from app.venues.registry import DATA_SOURCE_LABELS, DataSource
 
@@ -95,6 +98,7 @@ async def expiries(request: Request, asset: Asset = "ALL") -> list[s.ExpiryOut]:
 @router.get("/scanner/cross", response_model=s.CrossResponse)
 async def cross_scanner(
     request: Request,
+    v: ViewerDep,
     venue: VenueCode = "coinswitch",
     asset: Asset = "ALL",
     expiry: str = "ALL",
@@ -110,12 +114,40 @@ async def cross_scanner(
 ) -> s.CrossResponse:
     svc = _svc(request)
     now = utc_now()
-    return views.cross_view(
-        svc.snapshot, _ctx(venue), asset=asset, expiry=expiry, option_type=option_type,
+    snap, asset, locked = _plan_view(svc, v, asset, now)
+    out = views.cross_view(
+        snap, _ctx(venue), asset=asset, expiry=expiry, option_type=option_type,
         direction=direction, sort=sort, min_diff=min_diff, min_diff_pct=min_diff_pct,
         min_price=min_price, positive_only=positive_only, net_positive_only=net_positive_only,
-        limit=limit, stale_s=_stale_s(request), now=now, ages=svc.tracker.ages(now),
+        limit=limit, stale_s=_stale_s(request) + v.ent.scanner_delay_s, now=now, ages=svc.tracker.ages(now),
     )
+    if locked is True:
+        out.rows = []
+    return out.model_copy(update=_plan_fields(v))
+
+
+def _plan_view(svc: IngestionService, v: Viewer, asset: str, now) -> tuple[ScanSnapshot | None, str, bool]:
+    """Snapshot and asset filter the caller's plan allows; locked=True when the asset is not included."""
+    snap = svc.snapshot_delayed(v.ent.scanner_delay_s, now)
+    allowed = v.ent.assets
+    if allowed is None:
+        return snap, asset, False
+    if asset == "ALL":
+        return snap, allowed[0] if len(allowed) == 1 else asset, False
+    return snap, asset, asset not in allowed
+
+
+def _plan_fields(v: Viewer) -> dict:
+    allowed = v.ent.assets
+    return dict(plan=v.ent.plan, delayed_s=v.ent.scanner_delay_s,
+                locked_assets=[a for a in ("BTC", "ETH", "XAUT") if allowed is not None and a not in allowed])
+
+
+def _check_asset(v: Viewer, key_or_asset: str) -> None:
+    """Pair keys start with the asset ("BTC|..."); a bare asset works too."""
+    asset = key_or_asset.split("|", 1)[0]
+    if not v.ent.allows_asset(asset):
+        raise HTTPException(402, plans.needs("pro", f"{asset} opportunities"))
 
 
 async def _book(svc: IngestionService, ctx: views.VenueContext, source: str, symbol: str) -> s.BookOut:
@@ -134,13 +166,16 @@ async def _book(svc: IngestionService, ctx: views.VenueContext, source: str, sym
 @router.get("/scanner/cross/detail", response_model=s.CrossDetail)
 async def cross_detail(
     request: Request,
+    v: ViewerDep,
     key: str,
     direction: Literal["buy_delta", "sell_delta"],
     venue: VenueCode = "coinswitch",
     books: bool = True,
 ) -> s.CrossDetail:
+    _check_asset(v, key)
     svc = _svc(request)
-    snap = svc.snapshot
+    snap = svc.snapshot_delayed(v.ent.scanner_delay_s, utc_now())
+    books = books and v.ent.order_books
     ctx = _ctx(venue)
     pair = snap.pairs_by_key.get(key) if snap else None
     if pair is None:
@@ -151,9 +186,12 @@ async def cross_detail(
             _book(svc, ctx, pair.delta.source.value, pair.delta.symbol),
             _book(svc, ctx, pair.other.source.value, pair.other.symbol),
         ))
-    detail = views.cross_detail(snap, ctx, key, direction, book_list, utc_now(), _stale_s(request))
+    detail = views.cross_detail(snap, ctx, key, direction, book_list, utc_now(),
+                                _stale_s(request) + v.ent.scanner_delay_s)
     if detail is None:
         raise HTTPException(404, "no executable quotes for this direction")
+    if not v.ent.order_books:
+        detail.costs = None  # all-in costs with live-book slippage are a Pro feature
     return detail
 
 
@@ -161,6 +199,7 @@ async def cross_detail(
 @router.get("/scanner/strategies", response_model=s.StrategyResponse)
 async def strategies(
     request: Request,
+    v: ViewerDep,
     venue: VenueCode = "coinswitch",
     kind: str = "ALL",
     source: Literal["ALL", "delta_india", "bybit"] = "ALL",
@@ -169,18 +208,24 @@ async def strategies(
     net_positive_only: bool = False,
     limit: int = Query(300, ge=1, le=5000),
 ) -> s.StrategyResponse:
-    return views.strategy_view(
-        _snap(request), _ctx(venue), kind=kind, source=source, asset=asset,
-        include_soft=include_soft, net_positive_only=net_positive_only, limit=limit, now=utc_now(),
+    now = utc_now()
+    snap, asset, locked = _plan_view(_svc(request), v, asset, now)
+    out = views.strategy_view(
+        snap, _ctx(venue), kind=kind, source=source, asset=asset,
+        include_soft=include_soft, net_positive_only=net_positive_only, limit=limit, now=now,
     )
+    if locked:
+        out.rows = []
+    return out.model_copy(update=_plan_fields(v))
 
 
 @router.get("/scanner/strategies/detail", response_model=s.StrategyDetail)
-async def strategy_detail(request: Request, key: str, venue: VenueCode = "coinswitch"):
-    snap = _snap(request)
+async def strategy_detail(request: Request, v: ViewerDep, key: str, venue: VenueCode = "coinswitch"):
+    snap = _svc(request).snapshot_delayed(v.ent.scanner_delay_s, utc_now())
     detail = views.strategy_detail(snap, _ctx(venue), key, utc_now()) if snap else None
     if detail is None:
         raise HTTPException(404, "strategy not found in the latest scan")
+    _check_asset(v, detail.row.asset)
     return detail
 
 

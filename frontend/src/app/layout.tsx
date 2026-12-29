@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { AppShell } from "@/components/app-shell";
+import { AuthProvider } from "@/components/auth-context";
 import { VenueProvider } from "@/components/venue-context";
 import "./globals.css";
 
@@ -13,9 +14,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className="h-full antialiased">
       <body className="min-h-full">
-        <VenueProvider>
-          <AppShell>{children}</AppShell>
-        </VenueProvider>
+        <AuthProvider>
+          <VenueProvider>
+            <AppShell>{children}</AppShell>
+          </VenueProvider>
+        </AuthProvider>
       </body>
     </html>
   );

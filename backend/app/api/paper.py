@@ -3,10 +3,11 @@
 from collections.abc import Awaitable
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Path, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from pydantic import BaseModel
 
 from app.analytics.paper import PaperError
+from app.api.deps import require_order_books
 from app.schemas import paper as ps
 from app.services.paper import FORMULAS, PaperNotFound, PaperService
 
@@ -74,13 +75,15 @@ async def methodology() -> ps.PaperMethodOut:
     return ps.PaperMethodOut(formulas=FORMULAS)
 
 
-@router.post("/accounts/{account_id}/orders/preview", response_model=ps.SinglePreviewOut)
+@router.post("/accounts/{account_id}/orders/preview", response_model=ps.SinglePreviewOut,
+             dependencies=[Depends(require_order_books)])
 async def preview_order(request: Request, account_id: AccountId, body: ps.SingleOrderIn) -> ps.SinglePreviewOut:
     """Single-leg order on one venue, priced against its live order book (nothing is placed)."""
     return await _run(_svc(request).preview_single(account_id, body))
 
 
-@router.post("/accounts/{account_id}/orders", response_model=ps.OrderPlacedOut, status_code=201)
+@router.post("/accounts/{account_id}/orders", response_model=ps.OrderPlacedOut, status_code=201,
+             dependencies=[Depends(require_order_books)])
 async def open_order(request: Request, account_id: AccountId, body: ps.SingleOrderIn) -> ps.OrderPlacedOut:
     """Market order: filled now. Limit order: filled now if the book allows, else left pending."""
     return await _run(_svc(request).open_single(account_id, body))

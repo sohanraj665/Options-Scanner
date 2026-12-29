@@ -3,15 +3,16 @@
 import asyncio
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from app.api.deps import require_order_books
 from app.core.timeutil import utc_now
 from app.schemas import orderbook as bs
 from app.services import book_views as bv
 from app.services.orderbook import BookUnavailable, OrderBookService
 from app.venues.registry import DataSource
 
-router = APIRouter(prefix="/api/v1/orderbook", tags=["orderbook"])
+router = APIRouter(prefix="/api/v1/orderbook", tags=["orderbook"], dependencies=[Depends(require_order_books)])
 
 VenueCode = Literal["coinswitch", "shark_exchange", "coindcx"]
 KEY_PATTERN = r"^(BTC|ETH|XAUT)\|\d{4}-\d{2}-\d{2}\|[0-9.]+\|[CP]$"

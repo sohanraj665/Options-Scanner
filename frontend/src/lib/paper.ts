@@ -284,7 +284,8 @@ export async function postJson<T>(path: string, body?: unknown): Promise<T> {
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
-const STORAGE_KEY = "paper_account_id";
+export const PAPER_STORAGE_KEY = "paper_account_id";
+const STORAGE_KEY = PAPER_STORAGE_KEY;
 
 // One lookup/creation at a time per page: the paper page and the trade panel can mount
 // together, and without this a first visit could create two accounts.

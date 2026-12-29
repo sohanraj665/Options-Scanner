@@ -16,6 +16,9 @@ An analytics-only platform for crypto options arbitrage on BTC, ETH and XAUT (go
 | **Strategy Scanner** `/strategies` | No-arbitrage bound violations on executable prices: vertical monotonicity / width bound, butterfly convexity, box long/short (with implied yield), calendar (time value, soft), cross-venue synthetic forward. Fees for every leg |
 | **Option Chain** `/chain` | Calls/puts with model IV (exchange IV alongside), delta, vega, theta, plus an IV smile comparing both venues |
 | **Synthetic Forwards** `/forwards` | Put-call-parity forwards per expiry, basis and annualized basis term structure, cross-venue forward edge |
+| **Plans & Pricing** `/pricing` | Free (scanners delayed 60 s, BTC only, paper trading), Pro (live scanners, every asset, order books, all-in costs) and Elite (Pro + Telegram alerts), monthly or yearly (a year costs 10 months). Paid in INR through **Razorpay Checkout**; each payment buys a fixed 30/365-day period, no auto-renewal. Payments buy access to this analytics site only |
+| **Alerts** `/alerts` | Elite: rules on Cross Scanner rows (exchange pair, asset, calls/puts, minimum return on capital, net at size, size, how long live, days to expiry, cooldown). Checked after every scan; matches go to a linked **Telegram** chat and to an in-app history |
+| **Account** `/account`, `/login`, `/signup` | Email + password login (scrypt hash, httpOnly session cookie), plan and billing history, password change. A browser's paper wallet moves to the account on signup |
 | **Guide** `/guide` | Four-step start, an annotated scanner row, why a gap is not guaranteed profit, full glossary |
 | **Fees & Methodology** `/methodology` | Fee profiles (verified vs assumed), every formula, flag glossary, venue/data-source mapping |
 

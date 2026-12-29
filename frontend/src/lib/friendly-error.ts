@@ -5,6 +5,16 @@ export type FriendlyError = { title: string; hint: string; raw: string };
 
 const RULES: { test: RegExp; title: string; hint: string }[] = [
   {
+    test: /upgrade_required/i,
+    title: "Part of a paid plan",
+    hint: "This feature needs the Pro or Elite plan. See Plans & pricing in the menu.",
+  },
+  {
+    test: /log in to use this|HTTP 401/i,
+    title: "Please log in",
+    hint: "This needs an account. Log in or create a free one.",
+  },
+  {
     test: /backend server not connected/i,
     title: "Live data is not connected yet",
     hint: "This website is deployed, but its data server is not linked yet. The site owner needs to set BACKEND_ORIGIN on Netlify.",

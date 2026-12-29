@@ -4,12 +4,13 @@ All settings come from environment variables (or a local `.env` file that is nev
 committed). Secrets such as database passwords have no defaults in source code.
 """
 
+import json
 from decimal import Decimal
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -76,6 +77,35 @@ class Settings(BaseSettings):
     # Virtual wallet in USDT. Delta India's USD amounts are booked 1:1 (ASSUMPTION: 1 USD = 1 USDT).
     paper_starting_usdt: Decimal = Decimal("5000")
     settle_check_seconds: float = 60.0
+
+
+    # Accounts, plans, payments and alerts (Phase 5). Secrets come only from the environment.
+    session_days: int = 30
+    cookie_secure: bool = False  # set true when served over HTTPS (Render / Netlify)
+    # these accounts can grant plans from the API; "a@x.com,b@y.com" or a JSON list
+    admin_emails: Annotated[list[str], NoDecode] = []
+    # false: every visitor gets Pro features (useful before payments are live); true: plans apply.
+    plans_enforced: bool = False
+    price_pro_monthly_inr: int = 1199
+    price_elite_monthly_inr: int = 3999
+    razorpay_key_id: str | None = None
+    razorpay_key_secret: str | None = None
+    razorpay_webhook_secret: str | None = None
+    razorpay_base_url: str = "https://api.razorpay.com"
+    telegram_bot_token: str | None = None
+    telegram_base_url: str = "https://api.telegram.org"
+    public_site_url: str | None = None  # links inside alert messages, e.g. https://example.onrender.com
+    alerts_enabled: bool = True
+
+    @field_validator("admin_emails", mode="before")
+    @classmethod
+    def _emails(cls, v: object) -> object:
+        if isinstance(v, str):
+            s = v.strip()
+            if s.startswith("["):
+                return [str(x).strip().lower() for x in json.loads(s)]
+            return [x.strip().lower() for x in s.split(",") if x.strip()]
+        return v
 
 
 @lru_cache

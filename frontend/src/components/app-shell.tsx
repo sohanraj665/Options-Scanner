@@ -1,8 +1,10 @@
 "use client";
 
 import {
+  BellRing,
   BookOpen,
   Calculator,
+  CreditCard,
   Compass,
   Layers,
   LayoutDashboard,
@@ -11,6 +13,7 @@ import {
   ScanSearch,
   Table2,
   Timer,
+  UserRound,
   Wallet,
   X,
   type LucideIcon,
@@ -19,6 +22,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { PLAN_LABEL, useAuth } from "@/components/auth-context";
 import { VENUE_OPTIONS, useVenue, type VenueCode } from "@/components/venue-context";
 import type { MarketStatus } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
@@ -52,6 +56,14 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { href: "/trade", label: "Order Book & Trade", hint: "Live depth · order per exchange", icon: BookOpen },
       { href: "/paper", label: "Paper Trading", hint: "Virtual 5,000 USDT", icon: Wallet },
+    ],
+  },
+  {
+    title: "Account",
+    items: [
+      { href: "/pricing", label: "Plans & Pricing", hint: "Free · Pro · Elite", icon: CreditCard },
+      { href: "/alerts", label: "Alerts", hint: "Telegram when an edge appears", icon: BellRing, badge: "Elite" },
+      { href: "/account", label: "Your account", hint: "Plan, billing, password", icon: UserRound },
     ],
   },
   {
@@ -110,7 +122,10 @@ function NavList({ pathname, onNavigate }: { pathname: string; onNavigate?: () =
                   {active && <span aria-hidden className="bg-brand absolute inset-y-2 left-0 w-0.5 rounded-full" />}
                   <Icon className={cn("size-4 shrink-0", active ? "text-brand" : "opacity-80")} aria-hidden />
                   <span className="min-w-0">
-                    <span className="block text-sm font-medium">{n.label}</span>
+                    <span className="flex items-center gap-1.5 text-sm font-medium">
+                      {n.label}
+                      {n.badge && <span className="bg-brand-soft text-brand rounded px-1 text-[9px] font-semibold uppercase">{n.badge}</span>}
+                    </span>
                     <span className="block truncate text-[11px] opacity-70">{n.hint}</span>
                   </span>
                 </Link>
@@ -176,6 +191,27 @@ function VenueSelect({ id, compact }: { id: string; compact?: boolean }) {
         ))}
       </select>
     </label>
+  );
+}
+
+/** Log in button, or the signed-in user's plan badge linking to the account page. */
+function UserMenu() {
+  const { me, loading } = useAuth();
+  if (loading) return null;
+  const user = me?.user;
+  if (!user) {
+    return (
+      <Link href="/login" className="btn btn-primary">
+        Log in
+      </Link>
+    );
+  }
+  return (
+    <Link href="/account" className="btn btn-secondary max-w-56" title={user.email}>
+      <UserRound aria-hidden />
+      <span className="hidden truncate xl:inline">{user.email}</span>
+      <span className="bg-brand-soft text-brand rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase">{PLAN_LABEL[user.plan]}</span>
+    </Link>
   );
 }
 
@@ -254,9 +290,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <VenueSelect id="venue-select" />
             </div>
             <LiveStatus />
-            <Link href="/guide" className="btn btn-secondary hidden sm:inline-flex">
-              <BookOpen aria-hidden /> Guide
-            </Link>
+<UserMenu />
           </div>
         </div>
         <main id="main" className="mx-auto w-full max-w-[1600px] min-w-0 flex-1 px-4 py-6 lg:px-6">

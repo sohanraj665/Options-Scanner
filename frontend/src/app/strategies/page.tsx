@@ -3,6 +3,7 @@
 import { ChevronRight, Layers } from "lucide-react";
 import { Fragment, useState } from "react";
 
+import { PlanBanner } from "@/components/plan-bits";
 import { Badge } from "@/components/ui/badge";
 import { Empty, ErrorBanner, Field, InfoTip, PageHeader, Select, SkeletonRows, StatCard, Th, Toggle } from "@/components/ui-bits";
 import { useVenue } from "@/components/venue-context";
@@ -128,6 +129,7 @@ export default function StrategiesPage() {
       </div>
 
       <ErrorBanner error={res.error} />
+      <PlanBanner view={res.data} />
       {kind !== "ALL" && KIND_HELP[kind] && (
         <p className="border-brand/25 bg-brand-soft/40 text-muted-foreground mb-4 rounded-xl border px-4 py-2.5 text-sm">
           <b className="text-foreground">{KIND_LABELS[kind]}:</b> {KIND_HELP[kind]}

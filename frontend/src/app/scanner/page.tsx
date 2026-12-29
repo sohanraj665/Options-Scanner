@@ -3,6 +3,7 @@
 import { ChevronRight, Columns3, Pause, Play, Rows3, ScanSearch, SlidersHorizontal, Sparkles, TrendingUp } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { PlanBanner } from "@/components/plan-bits";
 import { CrossDetailDrawer } from "@/components/cross-detail";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -265,6 +266,7 @@ export default function CrossScannerPage() {
 
       <SourceChips status={status.data} now={now} venueName={venue.name} />
       <ErrorBanner error={cross.error ?? status.error} />
+      <PlanBanner view={cross.data} />
 
       <div className={cn("surface overflow-auto", cross.stale && "opacity-60")} style={{ maxHeight: "68vh" }}>
         {view === "simple" ? (

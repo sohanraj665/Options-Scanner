@@ -112,6 +112,25 @@ deploy → Clear cache and deploy site**.
 If Netlify asks for a login when you open the site, turn off **Site configuration →
 Access & security → Visitor access** (password / team-only protection).
 
+## Accounts, payments and alerts (Phase 5)
+
+Set these on Render (Environment) or in the server's `.env`. They are secrets: never commit them.
+
+| Variable | What to put |
+|---|---|
+| `COOKIE_SECURE` | `true` on HTTPS (already in `render.yaml`) |
+| `ADMIN_EMAILS` | your email, e.g. `you@example.com` (comma list allowed). Admins can grant plans with `POST /api/v1/billing/grant` |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay dashboard → Account & Settings → API keys. Start with **test mode** keys |
+| `RAZORPAY_WEBHOOK_SECRET` | Razorpay → Webhooks → add `https://<your-site>/api/v1/billing/webhook`, events `payment.captured` and `order.paid`, and choose a secret |
+| `TELEGRAM_BOT_TOKEN` | Create a bot with @BotFather (`/newbot`) and paste its token |
+| `PUBLIC_SITE_URL` | `https://<your-site>`, used for links inside alerts |
+| `PLANS_ENFORCED` | keep `false` until payments work end to end, then `true` |
+
+Notes:
+- Payments without keys are simply switched off (the pricing page says so).
+- The Telegram bot uses long polling (`getUpdates`), so run **one** backend instance and do not set a webhook on the bot.
+- Live payments need Razorpay account activation (KYC, website with terms, privacy, refund and contact pages).
+
 ## Updating
 
 - Website: every push to `main` redeploys on Netlify automatically.

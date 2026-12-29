@@ -123,7 +123,10 @@ export type CrossResponse = {
     best_net_key: string | null;
   };
   rows: CrossRow[];
-};
+} & PlanView;
+
+/** What the caller's plan did to a scanner response (Free: delayed, BTC only). */
+export type PlanView = { plan: Plan; delayed_s: number; locked_assets: string[] };
 
 export type FeeBreakdown = {
   notional_fee: number;
@@ -329,7 +332,7 @@ export type StrategyResponse = {
   venue_name: string;
   counts: Record<string, number>;
   rows: StrategyRow[];
-};
+} & PlanView;
 
 export type StrategyDetail = { row: StrategyRow; legs: Leg[]; formulas: Record<string, string> };
 
@@ -487,7 +490,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(`${API_BASE_URL}${path}`, { cache: "no-store", ...init });
+    // credentials: the login session is an httpOnly cookie set by the API.
+    const res = await fetch(`${API_BASE_URL}${path}`, { cache: "no-store", credentials: "include", ...init });
     if (res.status !== 429 || attempt >= 2) return res;
     const wait = Number(res.headers.get("Retry-After"));
     await sleep(Math.min(Math.max(Number.isFinite(wait) ? wait : 2, 1), 8) * 1000);
@@ -523,3 +527,28 @@ export function apiPath(path: string, params: Record<string, string | number | b
 // /health/ready returns 503 with a body when a dependency is down - still parse it.
 export const fetchReadiness = () => getJson<ReadinessResponse>("/health/ready", [200, 503]);
 export const fetchVenues = () => getJson<Venue[]>("/api/v1/venues");
+
+// ------------------------------------------------------------------ accounts & plans
+export type Plan = "free" | "pro" | "elite";
+
+export type Entitlements = {
+  plan: Plan;
+  scanner_delay_s: number;
+  assets: string[] | null;
+  order_books: boolean;
+  alerts: boolean;
+  max_alert_rules: number;
+};
+
+export type AccountUser = {
+  id: string;
+  email: string;
+  created_at: string;
+  is_admin: boolean;
+  plan: Plan;
+  plan_until: string | null;
+  paper_account_id: string | null;
+  telegram_linked: boolean;
+};
+
+export type Me = { user: AccountUser | null; entitlements: Entitlements; plans_enforced: boolean };

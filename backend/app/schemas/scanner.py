@@ -109,6 +109,10 @@ class CrossResponse(BaseModel):
     venue_fees_verified: bool
     stats: CrossStats
     rows: list[CrossRow]
+    # plan limits (free: delayed and BTC only)
+    plan: str = "pro"
+    delayed_s: float = 0.0
+    locked_assets: list[str] = []
 
 
 class FeeBreakdownOut(BaseModel):
@@ -272,6 +276,9 @@ class StrategyResponse(BaseModel):
     venue_name: str
     counts: dict[str, int]
     rows: list[StrategyRow]
+    plan: str = "pro"
+    delayed_s: float = 0.0
+    locked_assets: list[str] = []
 
 
 class StrategyDetail(BaseModel):

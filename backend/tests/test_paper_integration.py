@@ -204,6 +204,16 @@ async def test_single_leg_orders_on_two_venues(svc):
     exit_leg = closed.legs[0]
     assert exit_leg.exit_price == D("620")
     assert closed.pnl_usdt == D("151.39295") + exit_leg.exit_cash_usd
+    c = closed.costs  # all-in costs: opening fee at 615, closing fee at 620, no slippage (one level each)
+    assert c is not None and c.net == closed.pnl_usdt and c.slippage == 0
+    assert c.opening_fees == D("2.35705") and c.closing_fees == exit_leg.exit_fee_usd
+    assert c.gross == c.net + c.total_costs == D("615") * D("0.25") - D("620") * D("0.25")
+    assert c.roi_pct == pytest.approx(float(c.net / closed.capital_usdt * 100))
+    long_out = view.open_trades[0]
+    assert long_out.costs is None and long_out.costs_if_closed_now is not None
+    assert long_out.costs_if_closed_now.net == long_out.pnl_usdt
+    assert long_out.costs_if_held is not None and long_out.costs_if_held.opening_fees == D("1.3865")  # 5.546 x 0.25
+    assert view.stats.costs_closed is not None and view.stats.costs_closed.net == view.stats.realized_usdt
     # pair-only "edge captured" inputs ignore single trades
     assert view.stats.expected_usd_closed == 0 and view.stats.realized_pairs_usdt == 0
 

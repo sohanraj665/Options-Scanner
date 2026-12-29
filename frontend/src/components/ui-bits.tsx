@@ -109,7 +109,7 @@ export function InfoTip({ term, text, className }: { term?: string; text?: strin
       <span
         role="tooltip"
         id={id}
-        className="bg-elevated text-foreground pointer-events-none invisible absolute top-full left-1/2 z-50 mt-1.5 w-64 -translate-x-1/2 rounded-lg border px-3 py-2 text-left text-xs leading-snug font-normal tracking-normal whitespace-normal opacity-0 shadow-xl transition-opacity group-focus-within/tip:visible group-focus-within/tip:opacity-100 group-hover/tip:visible group-hover/tip:opacity-100"
+        className="bg-elevated text-foreground pointer-events-none hidden absolute top-full left-1/2 z-50 mt-1.5 w-64 -translate-x-1/2 rounded-lg border px-3 py-2 text-left text-xs leading-snug font-normal tracking-normal whitespace-normal opacity-0 shadow-xl transition-opacity group-focus-within/tip:block group-focus-within/tip:opacity-100 group-hover/tip:block group-hover/tip:opacity-100"
       >
         {g && <span className="mb-0.5 block font-semibold">{g.term}</span>}
         {body}

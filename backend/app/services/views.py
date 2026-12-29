@@ -8,6 +8,8 @@ whose data source is Bybit use the fee profile of the selected Indian venue
 from datetime import datetime
 from decimal import Decimal
 
+from app.adapters.base import OrderBookLevel
+from app.analytics import costs as ca
 from app.analytics.cross import CrossPair, Direction
 from app.analytics.engine import ScanSnapshot
 from app.analytics.fees import FeeBreakdown, FeeProfile, get_fee_profile
@@ -271,6 +273,9 @@ FORMULAS = {
     "settlement_fee": "settlement fee per leg = min(delivery rate x index, delivery cap x intrinsic value "
     "at current forward) x (1 + GST); Bybit-family venues: 0 on daily expiries",
     "net": "net = gross - trading fees (both legs) - estimated settlement fees (both legs)",
+    "costs": "all-in at a size: each leg walks its live book; slippage = |average - best| x qty; total costs = "
+    "opening fees + settlement (closing) fees + slippage on both exchanges; net = gross at best prices - total "
+    "costs; net ROI = net / (premium paid + opening fees + short margin) x 100",
     "qty": "max qty = min(ask size on buy venue, bid size on sell venue), rounded down to the "
     "least common multiple of both lot sizes",
     "gap_risk": "gap risk (1 sigma) = |delta of the leg still open| x spot x IV x sqrt(gap hours / 8760)",
@@ -290,16 +295,27 @@ def cross_detail(
     if built is None:
         return None
     row, ev = built
-    ladder = []
-    if ev.max_qty and ev.max_qty > 0:
-        step = ev.qty_step
-        for mult in (1, 2, 5, 10, 25, 50, 100):
+    legs = pair.legs(direction) or []
+    leg_books = _leg_books(legs, books)
+    have_books = all(b is not None for b in leg_books)
+    depth = ca.book_depth(leg_books, legs) if have_books else None
+    # the ladder goes past the best-level size when the books show deeper liquidity
+    limit = max(ev.max_qty or ZERO, depth or ZERO)
+    ladder: list[s.QtyProfit] = []
+    step = ev.qty_step
+    if limit > 0:
+        for mult in (1, 2, 5, 10, 25, 50, 100, 250, 500, 1000):
             qty = step * mult
-            if qty > ev.max_qty:
+            if qty > limit:
                 break
-            ladder.append(s.QtyProfit(qty=qty, net=ev.net * qty))
-        if not ladder or ladder[-1].qty != ev.max_qty:
-            ladder.append(s.QtyProfit(qty=ev.max_qty, net=ev.net * ev.max_qty))
+            ladder.append(_ladder_rung(ctx, legs, qty, ev.net, leg_books if have_books else None))
+        for extra in (ev.max_qty, depth):
+            if extra and extra > 0 and all(r.qty != extra for r in ladder):
+                ladder.append(_ladder_rung(ctx, legs, extra, ev.net, leg_books if have_books else None))
+        ladder.sort(key=lambda r: r.qty)
+    costs_qty = ev.max_qty if ev.max_qty and ev.max_qty > 0 else step
+    costs = _pair_costs_out(ctx, ca.pair_costs_at_qty(legs, costs_qty, ctx.profile_for,
+                                                      leg_books if have_books else None))
     notes = []
     if pair.settle_gap_hours:
         first = ctx.name_for(DataSource.BYBIT if pair.open_leg_source is DataSource.DELTA_INDIA
@@ -321,6 +337,7 @@ def cross_detail(
         venue_quote=quote_detail(ctx, pair.other),
         books=books,
         profit_ladder=ladder,
+        costs=costs,
         formulas=FORMULAS,
         notes=notes,
     )
@@ -537,3 +554,41 @@ def persistence_view(
         open=[episode_out(ctx, e, now) for e in open_eps],
         recent=[episode_out(ctx, e, now) for e in recent],
     )
+
+
+# ------------------------------------------------------------------ all-in costs
+def _leg_books(legs, books: list[s.BookOut]) -> list[ca.Book | None]:
+    """Match each leg to its fetched order book (by symbol), as adapter levels."""
+    by_symbol = {b.symbol: b for b in books if not b.error and (b.bids or b.asks)}
+    out: list[ca.Book | None] = []
+    for leg in legs:
+        b = by_symbol.get(leg.quote.symbol)
+        out.append(None if b is None else (
+            [OrderBookLevel(price=lv.price, size=lv.size) for lv in b.bids],
+            [OrderBookLevel(price=lv.price, size=lv.size) for lv in b.asks],
+        ))
+    return out
+
+
+def cost_summary_out(summary: ca.CostSummary) -> dict:
+    return dict(
+        gross=summary.gross, opening_fees=summary.opening_fees, closing_fees=summary.closing_fees,
+        slippage=summary.slippage, total_costs=summary.total_costs, net=summary.net, capital=summary.capital,
+        roi_pct=summary.roi_pct,
+        legs=[s.CostLegOut(venue_code=lg.venue_code, venue_name=get_venue(lg.venue_code).display_name,
+                           side=lg.side, opening_fee=lg.opening_fee, closing_fee=lg.closing_fee,
+                           slippage=lg.slippage, total=lg.total) for lg in summary.legs],
+    )
+
+
+def _pair_costs_out(ctx: VenueContext, pc: ca.PairCosts) -> s.PairCostsOut:
+    return s.PairCostsOut(qty=pc.qty, book_based=pc.book_based, complete=pc.complete,
+                          **cost_summary_out(pc.summary))
+
+
+def _ladder_rung(ctx: VenueContext, legs, qty: Decimal, net_unit: Decimal, books) -> s.QtyProfit:
+    pc = ca.pair_costs_at_qty(legs, qty, ctx.profile_for, books)
+    sm = pc.summary
+    return s.QtyProfit(qty=qty, net=net_unit * qty, slippage=sm.slippage if pc.book_based else None,
+                       total_costs=sm.total_costs, net_after_costs=sm.net, roi_pct=sm.roi_pct,
+                       complete=pc.complete)

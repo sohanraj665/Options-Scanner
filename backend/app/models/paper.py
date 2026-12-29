@@ -82,6 +82,9 @@ class PaperLeg(Base):
     entry_cash_usd: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
     entry_index: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
     margin_usdt: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+    # |average fill - best price| x qty (order-book fills); 0 for top-of-book and resting limit fills
+    entry_slippage_usd: Mapped[Decimal] = mapped_column(PRICE, nullable=False, server_default="0", default=0)
+    exit_slippage_usd: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
 
     exit_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     exit_price: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)  # price, or settlement value V

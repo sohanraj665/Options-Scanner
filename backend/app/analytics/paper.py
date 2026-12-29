@@ -314,6 +314,7 @@ class SinglePlan:
     min_qty: Decimal
     book_max_qty: Decimal  # what the book's shown depth can fill, floored to the lot step
     walk: ob.Walk
+    slippage_usd: Decimal  # |vwap - best| x qty; 0 for a resting limit fill (filled at its own price)
     entry: Fill
     margin_usd: Decimal
     settle_est: Fill
@@ -398,7 +399,8 @@ def plan_single(
         warnings.append("A short option can lose more than the premium received if the price moves against it.")
     return SinglePlan(
         venue_code=venue_code, venue_name=venue_name, quote=q, side=side, qty=qty, qty_step=q.lot_step,
-        min_qty=q.min_qty, book_max_qty=floor_to_step(depth, q.lot_step), walk=w, entry=entry,
+        min_qty=q.min_qty, book_max_qty=floor_to_step(depth, q.lot_step), walk=w,
+        slippage_usd=ZERO if resting else (w.slippage or ZERO) * qty, entry=entry,
         margin_usd=margin, settle_est=settle_est, required_usdt=required, expected_usdt=expected,
         settles_at=q.expiry, days_to_settle=days, expected_return_pct=exp_ret,
         expected_annualized_pct=annualized_pct(exp_ret, days), warnings=warnings,
@@ -427,9 +429,16 @@ def single_max_affordable(plan: SinglePlan, available: Decimal) -> Decimal:
 
 def exit_from_book(q: OptionQuote, side: Side, qty: Decimal, prof: FeeProfile, book: OrderBook) -> Fill:
     """Close a leg against the live book: a long sells into the bids, a short buys the asks."""
+    return book_exit(q, side, qty, prof, book)[0]
+
+
+def book_exit(
+    q: OptionQuote, side: Side, qty: Decimal, prof: FeeProfile, book: OrderBook,
+) -> tuple[Fill, Decimal]:
+    """exit_from_book plus the slippage paid: |vwap - best| x qty."""
     w = book_fill(book, "sell" if side == "long" else "buy", qty)
     assert w.vwap is not None
-    return exit_fill(q, side, qty, prof, price=w.vwap)
+    return exit_fill(q, side, qty, prof, price=w.vwap), (w.slippage or ZERO) * qty
 
 
 # ------------------------------------------------------------------ settlement price estimate

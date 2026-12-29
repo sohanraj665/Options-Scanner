@@ -28,8 +28,24 @@ export const GLOSSARY: Record<string, Term> = {
     short: "Gross gap minus all fees, for 1 unit of the underlying (1 BTC, 1 ETH or 1 XAUT). This is the number that matters.",
   },
   return_pct: {
-    term: "Return on capital",
-    short: "Net profit ÷ the capital one unit ties up × 100, where capital = premium paid + trading fees + margin blocked for the leg you sell. Cheap options can look like 100%+ on premium alone; the margin is what really ties up your money.",
+    term: "Net ROI (return on capital)",
+    short: "Net profit after opening fees and settlement (closing) fees on both exchanges ÷ the capital one unit ties up × 100, where capital = premium paid + trading fees + margin blocked for the leg you sell. At the best-level size there is no slippage; open a row to see slippage at bigger sizes. Cheap options can look like 100%+ on premium alone; the margin is what really ties up your money.",
+  },
+  gross_pnl: {
+    term: "Gross P&L",
+    short: "The result at the best prices with no costs at all: premium received − premium paid, plus what the options pay out. Everything below it is subtracted to get what you really keep.",
+  },
+  closing_fees: {
+    term: "Closing fees",
+    short: "Fees for getting out: the trading fee if you close early, or the exchange's settlement (delivery) fee if you hold to expiry. Counted on both exchanges.",
+  },
+  slippage: {
+    term: "Slippage",
+    short: "Extra cost when an order is bigger than the best price level and fills deeper in the book: (average fill − best price) × quantity, at opening and closing.",
+  },
+  net_roi: {
+    term: "Net ROI",
+    short: "Net profit after every fee and slippage ÷ capital invested × 100. Capital = premium paid + opening fees + margin for the leg you sell.",
   },
   limit_order: {
     term: "Limit order",

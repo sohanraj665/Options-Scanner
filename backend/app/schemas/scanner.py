@@ -179,9 +179,44 @@ class BookOut(BaseModel):
     error: str | None = None
 
 
+class CostLegOut(BaseModel):
+    venue_code: str
+    venue_name: str
+    side: str  # buy | sell
+    opening_fee: Num
+    closing_fee: Num
+    slippage: Num
+    total: Num
+
+
+class CostSummaryOut(BaseModel):
+    """All-in costs and net ROI (USDT). gross = result at best prices with no fees; net = gross - costs."""
+
+    gross: Num
+    opening_fees: Num
+    closing_fees: Num
+    slippage: Num
+    total_costs: Num
+    net: Num
+    capital: Num
+    roi_pct: float | None
+    legs: list[CostLegOut]
+
+
+class PairCostsOut(CostSummaryOut):
+    qty: Num
+    book_based: bool  # slippage from the live order books (else best price assumed)
+    complete: bool  # False: the books do not hold the whole quantity
+
+
 class QtyProfit(BaseModel):
     qty: Num
-    net: Num
+    net: Num  # fees only, best price for the whole quantity
+    slippage: OptNum = None  # from the live books
+    total_costs: OptNum = None
+    net_after_costs: OptNum = None
+    roi_pct: float | None = None
+    complete: bool = True
 
 
 class CrossDetail(BaseModel):
@@ -191,6 +226,7 @@ class CrossDetail(BaseModel):
     venue_quote: QuoteDetail
     books: list[BookOut]
     profit_ladder: list[QtyProfit]
+    costs: PairCostsOut | None = None  # all-in costs at max_qty (or one lot step)
     formulas: dict[str, str]
     notes: list[str]
 

@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { ApiError, apiFetch, getJson } from "@/lib/api";
-import type { Direction } from "@/lib/api";
+import type { CostSummary, Direction } from "@/lib/api";
 import type { VenueCode } from "@/components/venue-context";
 
 export type Fill = {
@@ -162,6 +162,12 @@ export type PaperLeg = {
   now_price: number | null;
   now_cash_usd: number | null;
   now_basis: "executable" | "mark" | "intrinsic" | "none" | null;
+  entry_slippage_usd: number;
+  exit_slippage_usd: number | null;
+  now_fee_usd: number | null;
+  expiry_value: number | null;
+  expiry_fee_usd: number | null;
+  expiry_cash_usd: number | null;
 };
 
 export type PaperTrade = {
@@ -198,6 +204,9 @@ export type PaperTrade = {
   days_left: number | null;
   held_days: number;
   expected_annualized_pct: number | null;
+  costs: CostSummary | null;
+  costs_if_closed_now: CostSummary | null;
+  costs_if_held: CostSummary | null;
   legs: PaperLeg[];
 };
 
@@ -215,6 +224,7 @@ export type PaperStats = {
   realized_pairs_usdt: number;
   unrealized_usdt: number;
   fees_usd: number;
+  costs_closed: CostSummary | null;
 };
 
 export type PaperAccount = {

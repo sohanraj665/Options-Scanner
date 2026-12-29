@@ -189,13 +189,46 @@ export type Book = {
   error: string | null;
 };
 
+export type CostLeg = {
+  venue_code: string;
+  venue_name: string;
+  side: string;
+  opening_fee: number;
+  closing_fee: number;
+  slippage: number;
+  total: number;
+};
+/** Gross → opening fees, closing fees, slippage (both exchanges) → net P&L and net ROI, in USDT. */
+export type CostSummary = {
+  gross: number;
+  opening_fees: number;
+  closing_fees: number;
+  slippage: number;
+  total_costs: number;
+  net: number;
+  capital: number;
+  roi_pct: number | null;
+  legs: CostLeg[];
+};
+export type PairCosts = CostSummary & { qty: number; book_based: boolean; complete: boolean };
+export type QtyProfit = {
+  qty: number;
+  net: number;
+  slippage: number | null;
+  total_costs: number | null;
+  net_after_costs: number | null;
+  roi_pct: number | null;
+  complete: boolean;
+};
+
 export type CrossDetail = {
   row: CrossRow;
   legs: Leg[];
   delta_quote: QuoteDetail;
   venue_quote: QuoteDetail;
   books: Book[];
-  profit_ladder: { qty: number; net: number }[];
+  profit_ladder: QtyProfit[];
+  costs: PairCosts | null;
   formulas: Record<string, string>;
   notes: string[];
 };

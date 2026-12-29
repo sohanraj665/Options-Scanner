@@ -333,7 +333,7 @@ function SimpleTable({ rows, selected, onSelect }: TableProps) {
           <th>Option</th>
           <Th term="executable">Trade</Th>
           <Th className="text-right" term="net">Profit / unit</Th>
-          <Th className="text-right" term="return_pct">Return</Th>
+          <Th className="text-right" term="return_pct">Net ROI</Th>
           <Th className="text-right" term="max_qty">Max size</Th>
           <Th className="text-right" term="net_at_qty">Profit at max size</Th>
           <Th term="risk_level">Risk</Th>
@@ -440,7 +440,7 @@ function DetailedTable({ rows, venueName, selected, onSelect }: TableProps) {
           <th className="text-right">Diff %</th>
           <Th className="text-right" term="fees">Fees</Th>
           <Th className="text-right" term="net">Net</Th>
-          <Th className="text-right" term="return_pct">Return on capital</Th>
+          <Th className="text-right" term="return_pct">Net ROI</Th>
           <Th className="text-right" term="days_to_settle">Days</Th>
           <Th className="text-right" term="max_qty">Max qty</Th>
           <Th className="text-right" term="net_at_qty">Net @ qty</Th>

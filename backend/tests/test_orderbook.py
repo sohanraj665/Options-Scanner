@@ -87,6 +87,7 @@ def test_single_buy_walks_two_levels():
     p = _single("buy", "0.2")
     # 0.1 @ 537 + 0.1 @ 540 = 107.7 -> average 538.5
     assert p.side == "long" and p.walk.vwap == D("538.5") and p.walk.levels_used == 2
+    assert p.slippage_usd == D("0.30")  # (538.5 - 537) x 0.2
     # Delta fee per unit = min(0.01% x 47000, 3.5% x 538.5) x 1.18 = 5.546; x 0.2
     assert p.entry.fee_usd == D("1.1092")
     assert p.entry.cash_usd == D("-108.8092")
@@ -117,6 +118,7 @@ def test_single_rejects(order, qty, msg):
 def test_exit_from_book_long_sells_into_bids():
     f = pm.exit_from_book(DELTA_Q, "long", D("0.2"), PROF, DELTA_BOOK)
     assert f.price == D("529") and f.fee_usd == D("1.1092") and f.cash_usd == D("104.6908")
+    assert pm.book_exit(DELTA_Q, "long", D("0.2"), PROF, DELTA_BOOK)[1] == 0  # one level: no slippage
 
 
 def test_single_max_affordable_is_capped_by_book_depth():
@@ -154,6 +156,7 @@ CS = get_fee_profile("coinswitch")
 def test_resting_limit_fills_at_its_price_with_maker_fee():
     p = pm.plan_single(BYBIT_Q, "sell", D("0.25"), CS, "coinswitch", "CoinSwitch", BYBIT_BOOK, NOW,
                        limit=D("615"), resting=True)
+    assert p.slippage_usd == 0
     # CoinSwitch maker 0.01534% x 47000 = 7.2098 per unit (GST included) x 0.25
     assert p.entry.price == D("615") and p.entry.fee_usd == D("1.80245")
     assert p.entry.cash_usd == D("151.94755")

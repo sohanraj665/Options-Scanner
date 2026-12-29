@@ -21,6 +21,7 @@ from decimal import Decimal
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.analytics import costs as ca
 from app.analytics import paper as pm
 from app.analytics.cross import Direction
 from app.analytics.fees import get_fee_profile
@@ -32,7 +33,7 @@ from app.models.paper import PaperAccount, PaperLeg, PaperOrder, PaperTrade
 from app.schemas import paper as ps
 from app.services.book_views import contract_quotes, venue_for_source
 from app.services.orderbook import BookUnavailable, OrderBookService
-from app.services.views import VenueContext
+from app.services.views import VenueContext, cost_summary_out
 from app.venues.registry import DataSource, VenueProfile, get_venue
 
 log = get_logger(__name__)
@@ -70,6 +71,9 @@ FORMULAS = {
     "single_fill": "single-leg order: market order against that venue's live order book; price = volume-weighted "
     "average of the levels it consumes (buy takes asks from the lowest, sell takes bids from the highest); "
     "closing walks the opposite side",
+    "costs": "per trade, both exchanges: opening fees + closing fees (early-close trading fee or settlement fee) "
+    "+ slippage at opening and closing = total costs; net P&L = sum of the legs' cash flows; gross = net + total "
+    "costs; net ROI = net / capital x 100. Open trades show 'if closed now' and 'if held to expiry'",
     "limit_order": "limit order: fills now only if the book covers the whole quantity at or better than the limit "
     "(book prices, taker fee); otherwise it waits with reserve = premium + taker fee + short margin at the limit set "
     "aside, and fills at exactly the limit with the maker fee once the live book reaches it; expires with the contract",
@@ -293,7 +297,7 @@ class PaperService:
             if trade.status != "open":
                 raise pm.PaperError("trade is already closed")
             legs = await _legs(session, [trade.id])
-            fills: list[tuple[PaperLeg, pm.Fill]] = []
+            fills: list[tuple[PaperLeg, pm.Fill, Decimal]] = []
             for leg in legs.get(trade.id, []):
                 if leg.status != "open":
                     continue
@@ -306,11 +310,13 @@ class PaperService:
                     book = books.get((leg.source, leg.symbol))
                     if book is None:
                         raise pm.PaperError(f"order book for {leg.symbol} is unavailable right now")
-                    fills.append((leg, pm.exit_from_book(q, leg.side, leg.qty, prof, book)))
+                    f, slip = pm.book_exit(q, leg.side, leg.qty, prof, book)
+                    fills.append((leg, f, slip))
                 else:
-                    fills.append((leg, pm.exit_fill(q, leg.side, leg.qty, prof)))
-            for leg, f in fills:
+                    fills.append((leg, pm.exit_fill(q, leg.side, leg.qty, prof), ZERO))
+            for leg, f, slip in fills:
                 _apply_exit(leg, f, now, "closed", None)
+                leg.exit_slippage_usd = slip
                 acc.cash_usdt += f.cash_usd
             _finalize(trade, legs.get(trade.id, []))
         log.info("paper_trade_closed", trade_id=trade_id)
@@ -451,6 +457,7 @@ class PaperService:
             delivery_fee_rate=q.delivery_fee_rate if q.source is DataSource.BYBIT else None,
             qty=plan.qty, status="open", entry_price=plan.entry.price, entry_fee_usd=plan.entry.fee_usd,
             entry_cash_usd=plan.entry.cash_usd, entry_index=plan.entry.index, margin_usdt=plan.margin_usd,
+            entry_slippage_usd=plan.slippage_usd,
         ))
         acc.cash_usdt += plan.entry.cash_usd
         return trade.id
@@ -686,6 +693,7 @@ class PaperService:
             expected_usd_closed=sum((t.expected_net_usd or ZERO for t in closed_trades if t.kind == "pair"), ZERO),
             realized_pairs_usdt=sum((t.realized_usdt or ZERO for t in closed_trades if t.kind == "pair"), ZERO),
             unrealized_usdt=unrealized, fees_usd=fees,
+            costs_closed=_closed_costs(closed_out, realized, capital_closed),
         )
         pending = [o for o in orders if o.status == "pending"]
         reserved = sum((o.reserved_usdt for o in pending), ZERO)
@@ -746,7 +754,14 @@ class PaperService:
         days_left = (
             float(max(days_between(now, final_settle), ZERO)) if t.status == "open" else None
         )
+        costs = now_costs = held_costs = None
+        if t.status == "closed":
+            costs = _trade_costs(legs, leg_out, capital, "actual")
+        else:
+            now_costs = _trade_costs(legs, leg_out, capital, "now")
+            held_costs = _trade_costs(legs, leg_out, capital, "held")
         return ps.PaperTradeOut(
+            costs=costs, costs_if_closed_now=now_costs, costs_if_held=held_costs,
             id=t.id, opened_at=t.opened_at, closed_at=t.closed_at, status=t.status,  # type: ignore[arg-type]
             kind=t.kind,  # type: ignore[arg-type]
             close_reason=t.close_reason, venue_code=t.venue_code, venue_name=get_venue(t.venue_code).display_name,
@@ -874,12 +889,19 @@ def _leg_out(lg: PaperLeg, snap) -> ps.PaperLegOut:
         status=lg.status, entry_price=lg.entry_price,  # type: ignore[arg-type]
         entry_fee_usd=lg.entry_fee_usd, entry_cash_usd=lg.entry_cash_usd, margin_usdt=lg.margin_usdt,
         exit_at=lg.exit_at, exit_price=lg.exit_price, exit_fee_usd=lg.exit_fee_usd, exit_cash_usd=lg.exit_cash_usd,
-        settle_method=lg.settle_method,
+        settle_method=lg.settle_method, entry_slippage_usd=lg.entry_slippage_usd,
+        exit_slippage_usd=lg.exit_slippage_usd,
     )
     if lg.status != "open":
         return out
     prof = get_fee_profile(lg.venue_code)
     q: OptionQuote | None = snap.quotes_by_symbol.get((lg.source, lg.symbol)) if snap else None
+    # held to expiry: settlement at today's forward (or the latest index)
+    fwd = (q.forward or q.index) if q is not None else _latest_index(snap, lg.source, lg.underlying)
+    if fwd is not None:
+        v = pm.intrinsic(lg.strike, lg.option_type, fwd)
+        sf = pm.settle_fill(lg.side, lg.qty, v, fwd, lg.is_daily, prof, lg.delivery_fee_rate)
+        out.expiry_value, out.expiry_fee_usd, out.expiry_cash_usd = v, sf.fee_usd, sf.cash_usd
     if q is not None and (q.bid if lg.side == "long" else q.ask) is not None:
         f = pm.exit_fill(q, lg.side, lg.qty, prof)
         out.now_basis = "executable"
@@ -894,8 +916,50 @@ def _leg_out(lg: PaperLeg, snap) -> ps.PaperLegOut:
         f = pm.settle_fill(lg.side, lg.qty, pm.intrinsic(lg.strike, lg.option_type, idx), idx, lg.is_daily, prof,
                            lg.delivery_fee_rate)
         out.now_basis = "intrinsic"
-    out.now_price, out.now_cash_usd = f.price, f.cash_usd
+    out.now_price, out.now_cash_usd, out.now_fee_usd = f.price, f.cash_usd, f.fee_usd
     return out
+
+
+def _trade_costs(
+    legs: list[PaperLeg], leg_out: list[ps.PaperLegOut], capital: Decimal, scenario: str,
+) -> ps.CostSummaryOut | None:
+    """Opening fees, closing fees and slippage of every leg, gross -> net and net ROI.
+
+    Closed and settled legs use what actually happened. Open legs use the scenario: "now" closes
+    at today's executable price (no closing slippage assumed), "held" settles at today's forward.
+    """
+    items: list[ca.LegCosts] = []
+    net = ZERO
+    for lg, lo in zip(legs, leg_out, strict=True):
+        if lg.status != "open":
+            close_fee, close_slip, close_cash = lg.exit_fee_usd or ZERO, lg.exit_slippage_usd or ZERO, lg.exit_cash_usd
+        elif scenario == "now":
+            close_fee, close_slip, close_cash = lo.now_fee_usd, ZERO, lo.now_cash_usd
+        else:
+            close_fee, close_slip, close_cash = lo.expiry_fee_usd, ZERO, lo.expiry_cash_usd
+        if close_cash is None or close_fee is None:
+            return None
+        net += lg.entry_cash_usd + close_cash
+        items.append(ca.LegCosts(lg.venue_code, "buy" if lg.side == "long" else "sell", lg.entry_fee_usd,
+                                 close_fee, lg.entry_slippage_usd + close_slip))
+    return ps.CostSummaryOut(**cost_summary_out(ca.from_net(items, net, capital)))
+
+
+def _closed_costs(closed: list[ps.PaperTradeOut], realized: Decimal, capital: Decimal) -> ps.CostSummaryOut | None:
+    """All closed trades together, one line per exchange."""
+    per_venue: dict[str, list[Decimal]] = {}
+    for t in closed:
+        if t.costs is None:
+            continue
+        for lg in t.costs.legs:
+            acc = per_venue.setdefault(lg.venue_code, [ZERO, ZERO, ZERO])
+            acc[0] += lg.opening_fee
+            acc[1] += lg.closing_fee
+            acc[2] += lg.slippage
+    if not per_venue:
+        return None
+    items = [ca.LegCosts(code, "both", o, c, s) for code, (o, c, s) in per_venue.items()]
+    return ps.CostSummaryOut(**cost_summary_out(ca.from_net(items, realized, capital)))
 
 
 def _latest_index(snap, source: str, underlying: str) -> Decimal | None:

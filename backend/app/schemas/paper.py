@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.schemas.scanner import Num, OptNum
+from app.schemas.scanner import CostSummaryOut, Num, OptNum
 
 
 class FillOut(BaseModel):
@@ -192,9 +192,16 @@ class PaperLegOut(BaseModel):
     exit_fee_usd: OptNum
     exit_cash_usd: OptNum
     settle_method: str | None
+    entry_slippage_usd: Num = 0
+    exit_slippage_usd: OptNum = None
     # Open legs: what closing right now would give (after fees).
     now_price: OptNum = None
     now_cash_usd: OptNum = None
+    now_fee_usd: OptNum = None
+    # Open legs: held to expiry at today's forward (settlement value, fee and cash).
+    expiry_value: OptNum = None
+    expiry_fee_usd: OptNum = None
+    expiry_cash_usd: OptNum = None
     now_basis: Literal["executable", "mark", "intrinsic", "none"] | None = None
 
 
@@ -232,6 +239,10 @@ class PaperTradeOut(BaseModel):
     days_left: float | None  # open trades: days until final_settlement
     held_days: float  # days from open to close (or to now while open)
     expected_annualized_pct: float | None  # expected_return_pct annualised over open -> final settlement
+    # All-in costs (opening + closing fees + slippage, both exchanges) and net ROI.
+    costs: CostSummaryOut | None = None  # closed trades: what actually happened
+    costs_if_closed_now: CostSummaryOut | None = None  # open trades
+    costs_if_held: CostSummaryOut | None = None  # open trades, held to expiry at today's forward
     legs: list[PaperLegOut]
 
 
@@ -249,6 +260,7 @@ class PaperStatsOut(BaseModel):
     realized_pairs_usdt: Num  # realised P&L of the closed pair trades (for "edge captured")
     unrealized_usdt: Num
     fees_usd: Num
+    costs_closed: CostSummaryOut | None = None  # all closed trades: costs per exchange, gross -> net, net ROI
 
 
 class PaperAccountOut(BaseModel):

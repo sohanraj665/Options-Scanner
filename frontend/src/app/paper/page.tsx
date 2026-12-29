@@ -4,6 +4,7 @@ import { RotateCcw, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
+import { CostBreakdown } from "@/components/cost-breakdown";
 import { Badge } from "@/components/ui/badge";
 import { Empty, ErrorBanner, InfoTip, PageHeader, Segmented, StatCard, Th } from "@/components/ui-bits";
 import { DASH, countdown, daysLeft, num, pct, pnlClass, qty, secondsUntil, utcDateTime } from "@/lib/format";
@@ -142,6 +143,13 @@ export default function PaperTradingPage() {
           </div>
 
           <Verdict a={a} />
+
+          {a.stats.costs_closed && (
+            <CostBreakdown
+              title={`All closed trades: costs on both exchanges and net ROI (${a.stats.closed} trade${a.stats.closed === 1 ? "" : "s"})`}
+              columns={[{ label: "Realised", summary: a.stats.costs_closed }]}
+            />
+          )}
 
           <p className="border-brand/25 bg-brand-soft/40 text-muted-foreground rounded-xl border px-4 py-2.5 text-xs">
             <b className="text-foreground">Wallet in USDT.</b> Bybit-backed venues (CoinSwitch, Shark, CoinDCX) trade
@@ -332,6 +340,14 @@ function TradeCard({ t, onClose, busy }: { t: PaperTrade; onClose: () => void; b
         </div>
       </div>
       <HoldPlan t={t} />
+      <div className="px-4 py-3">
+        <CostBreakdown
+          columns={[
+            { label: "If closed now", sub: "at today's bid/ask", summary: t.costs_if_closed_now },
+            { label: "If held to expiry", sub: "settles at today's forward", summary: t.costs_if_held },
+          ]}
+        />
+      </div>
       <LegTable legs={t.legs} />
       <div className="text-muted-foreground px-4 py-2 text-[11px]">
         {t.close_blocker ? `Cannot close now: ${t.close_blocker}. ` : ""}
@@ -456,6 +472,11 @@ function ClosedRow({ t, expanded, onToggle }: { t: PaperTrade; expanded: boolean
       {expanded && (
         <tr>
           <td colSpan={8} className="p-0">
+            {t.costs && (
+              <div className="px-3 py-3">
+                <CostBreakdown columns={[{ label: "Actual", sub: t.close_reason ?? undefined, summary: t.costs }]} />
+              </div>
+            )}
             <LegTable legs={t.legs} />
           </td>
         </tr>

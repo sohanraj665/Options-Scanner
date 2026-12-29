@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { UTCTimestamp } from "lightweight-charts";
 
 import { TimeSeriesChart, type TimePoint } from "@/components/charts/time-series-chart";
+import { CostBreakdown } from "@/components/cost-breakdown";
 import { PaperTradePanel } from "@/components/paper-trade-panel";
 import { Badge } from "@/components/ui/badge";
 import { ErrorBanner, FlagBadges } from "@/components/ui-bits";
@@ -87,6 +88,18 @@ export function CrossDetailDrawer({
                 venueCode={venueCode}
                 defaultQty={d.profit_ladder[0]?.qty ?? null}
               />
+              {d.costs && (
+                <CostBreakdown
+                  title={`All-in costs at ${qty(d.costs.qty)} ${d.row.asset} (held to expiry)`}
+                  columns={[
+                    {
+                      label: "Estimate",
+                      sub: d.costs.book_based ? "slippage from live books" : "best price assumed",
+                      summary: d.costs,
+                    },
+                  ]}
+                />
+              )}
               <Steps d={d} />
               <QuoteCompare a={d.delta_quote} b={d.venue_quote} />
               <section>
@@ -98,25 +111,42 @@ export function CrossDetailDrawer({
                 </div>
               </section>
               <section>
-                <H>Profit ladder — net after all fees by trade size</H>
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th className="text-right">Quantity (underlying)</th>
-                      <th className="text-right">Net profit</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {d.profit_ladder.map((p) => (
-                      <tr key={p.qty}>
-                        <td className="text-right">{qty(p.qty)}</td>
-                        <td className={cn("text-right", pnlClass(p.net))}>{signedUsd(p.net)}</td>
+                <H>Profit ladder — net after fees and slippage by trade size</H>
+                <div className="overflow-x-auto">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th className="text-right">Quantity (underlying)</th>
+                        <th className="text-right">Net (fees only)</th>
+                        <th className="text-right">Slippage</th>
+                        <th className="text-right">Total costs</th>
+                        <th className="text-right">Net profit</th>
+                        <th className="text-right">Net ROI</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {d.profit_ladder.map((p) => (
+                        <tr key={p.qty} className={p.complete ? undefined : "opacity-50"}>
+                          <td className="text-right">
+                            {qty(p.qty)}
+                            {p.qty === d.row.max_qty && <div className="text-muted-foreground text-[10px]">best-level size</div>}
+                          </td>
+                          <td className={cn("text-right", pnlClass(p.net))}>{signedUsd(p.net)}</td>
+                          <td className="text-right">{p.slippage == null ? "—" : usd(p.slippage)}</td>
+                          <td className="text-right">{p.total_costs == null ? "—" : usd(p.total_costs)}</td>
+                          <td className={cn("text-right font-medium", pnlClass(p.net_after_costs))}>
+                            {p.net_after_costs == null ? "—" : signedUsd(p.net_after_costs)}
+                          </td>
+                          <td className={cn("text-right", pnlClass(p.roi_pct))}>{pct(p.roi_pct, 2, true)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
                 <p className="text-muted-foreground mt-1 text-[11px]">
-                  Largest row = max executable size at the top of book. Beyond it you walk the books above and the edge shrinks.
+                  Each size is walked through both live order books: up to the best-level size there is no slippage; beyond
+                  it the average fill gets worse and the edge shrinks. Costs = opening fees + settlement fees + slippage on
+                  both exchanges. Faded rows are bigger than the books shown.
                 </p>
               </section>
             </>

@@ -74,6 +74,9 @@ FORMULAS = {
     "costs": "per trade, both exchanges: opening fees + closing fees (early-close trading fee or settlement fee) "
     "+ slippage at opening and closing = total costs; net P&L = sum of the legs' cash flows; gross = net + total "
     "costs; net ROI = net / capital x 100. Open trades show 'if closed now' and 'if held to expiry'",
+    "leverage": "selling: position value = index x qty; minimum margin = exchange formula, so max leverage = "
+    "position value / minimum margin; at leverage L margin = max(position value / L, minimum margin); "
+    "wipe-out price (at expiry) = strike -/+ (premium + margin per unit) for a put / call",
     "limit_order": "limit order: fills now only if the book covers the whole quantity at or better than the limit "
     "(book prices, taker fee); otherwise it waits with reserve = premium + taker fee + short margin at the limit set "
     "aside, and fills at exactly the limit with the maker fee once the live book reaches it; expires with the contract",
@@ -362,7 +365,8 @@ class PaperService:
         q, venue = self._contract(req.key, req.venue, now)
         book = await self._book(q.source.value, q.symbol)
         return pm.plan_single(q, req.side, req.qty, get_fee_profile(venue.code), venue.code,
-                              venue.display_name, book, now, limit=req.limit_price, resting=resting)
+                              venue.display_name, book, now, limit=req.limit_price, resting=resting,
+                              leverage=req.leverage)
 
     async def preview_single(self, account_id: str, req: ps.SingleOrderIn) -> ps.SinglePreviewOut:
         now = utc_now()
@@ -387,12 +391,16 @@ class PaperService:
             # A limit order the book cannot fill now: it would wait, with its capital set aside.
             assert q is not None and req.limit_price is not None
             pm.check_qty(req.qty, q.lot_step, q.min_qty)
-            reserve = pm.limit_reserve(q, req.side, req.qty, req.limit_price, get_fee_profile(req.venue))
+            reserve = pm.limit_reserve(q, req.side, req.qty, req.limit_price, get_fee_profile(req.venue),
+                                       req.leverage)
             error = None if reserve <= available else (
                 f"needs {reserve:,.2f} USDT set aside but only {available:,.2f} USDT is available")
+            risk = (pm.short_risk(q, req.limit_price, req.qty, req.venue, req.leverage)
+                    if req.side == "sell" else None)
             return base.model_copy(update=dict(
                 ok=error is None, error=error, fills_now=False, reserved_usdt=reserve, required_usdt=reserve,
-                warnings=[str(exc)[0].upper() + str(exc)[1:] + "."],
+                margin_usdt=risk.margin if risk else None,
+                warnings=[str(exc)[0].upper() + str(exc)[1:] + "."], **_risk_fields(q, risk),
             ))
         except pm.PaperError as exc:
             base.error = str(exc)
@@ -411,7 +419,7 @@ class PaperService:
             entry=_fill_out(plan.entry), margin_usdt=plan.margin_usd, required_usdt=plan.required_usdt,
             expected_usdt=plan.expected_usdt, expected_return_pct=plan.expected_return_pct,
             expected_annualized_pct=plan.expected_annualized_pct, settles_at=plan.settles_at,
-            days_to_settle=float(plan.days_to_settle), warnings=plan.warnings,
+            days_to_settle=float(plan.days_to_settle), warnings=plan.warnings, **_risk_fields(q, plan.risk),
         ))
 
     async def open_single(self, account_id: str, req: ps.SingleOrderIn) -> ps.OrderPlacedOut:
@@ -457,7 +465,7 @@ class PaperService:
             delivery_fee_rate=q.delivery_fee_rate if q.source is DataSource.BYBIT else None,
             qty=plan.qty, status="open", entry_price=plan.entry.price, entry_fee_usd=plan.entry.fee_usd,
             entry_cash_usd=plan.entry.cash_usd, entry_index=plan.entry.index, margin_usdt=plan.margin_usd,
-            entry_slippage_usd=plan.slippage_usd,
+            entry_slippage_usd=plan.slippage_usd, leverage=plan.risk.leverage if plan.risk else None,
         ))
         acc.cash_usdt += plan.entry.cash_usd
         return trade.id
@@ -466,7 +474,8 @@ class PaperService:
         assert req.limit_price is not None
         q, venue = self._contract(req.key, req.venue, now)
         pm.check_qty(req.qty, q.lot_step, q.min_qty)
-        reserve = pm.limit_reserve(q, req.side, req.qty, req.limit_price, get_fee_profile(venue.code))
+        reserve = pm.limit_reserve(q, req.side, req.qty, req.limit_price, get_fee_profile(venue.code),
+                                   req.leverage)
         async with self.sessionmaker() as session, session.begin():
             acc = await self._lock_account(session, account_id)
             available = acc.cash_usdt - await self._committed(session, account_id)
@@ -477,7 +486,7 @@ class PaperService:
             order = PaperOrder(
                 account_id=account_id, created_at=now, status="pending", contract_key=req.key,
                 venue_code=venue.code, source=q.source.value, symbol=q.symbol, side=req.side, qty=req.qty,
-                limit_price=req.limit_price, expiry=q.expiry, reserved_usdt=reserve,
+                limit_price=req.limit_price, expiry=q.expiry, reserved_usdt=reserve, leverage=req.leverage,
             )
             session.add(order)
             await session.flush()
@@ -521,7 +530,7 @@ class PaperService:
             if touch is None or (touch > o.limit_price if o.side == "buy" else touch < o.limit_price):
                 continue
             req = ps.SingleOrderIn(key=o.contract_key, venue=o.venue_code, side=o.side, qty=o.qty,  # type: ignore[arg-type]
-                                   order_type="limit", limit_price=o.limit_price)
+                                   order_type="limit", limit_price=o.limit_price, leverage=o.leverage)
             try:
                 plan = await self._single_plan(req, now, resting=True)
             except pm.PaperError:
@@ -832,7 +841,8 @@ def _order_out(o: PaperOrder, snap) -> ps.PaperOrderOut:
     return ps.PaperOrderOut(
         id=o.id, created_at=o.created_at, status=o.status, contract_key=o.contract_key, venue_code=o.venue_code,
         venue_name=v.display_name, data_source=o.source, symbol=o.symbol, side=o.side, qty=o.qty,
-        limit_price=o.limit_price, expiry=o.expiry, reserved_usdt=o.reserved_usdt, closed_at=o.closed_at,
+        limit_price=o.limit_price, expiry=o.expiry, reserved_usdt=o.reserved_usdt, leverage=o.leverage,
+        closed_at=o.closed_at,
         trade_id=o.trade_id, note=o.note, best_bid=q.bid if q else None, best_ask=q.ask if q else None,
     )
 
@@ -889,7 +899,7 @@ def _leg_out(lg: PaperLeg, snap) -> ps.PaperLegOut:
         status=lg.status, entry_price=lg.entry_price,  # type: ignore[arg-type]
         entry_fee_usd=lg.entry_fee_usd, entry_cash_usd=lg.entry_cash_usd, margin_usdt=lg.margin_usdt,
         exit_at=lg.exit_at, exit_price=lg.exit_price, exit_fee_usd=lg.exit_fee_usd, exit_cash_usd=lg.exit_cash_usd,
-        settle_method=lg.settle_method, entry_slippage_usd=lg.entry_slippage_usd,
+        settle_method=lg.settle_method, entry_slippage_usd=lg.entry_slippage_usd, leverage=lg.leverage,
         exit_slippage_usd=lg.exit_slippage_usd,
     )
     if lg.status != "open":
@@ -918,6 +928,18 @@ def _leg_out(lg: PaperLeg, snap) -> ps.PaperLegOut:
         out.now_basis = "intrinsic"
     out.now_price, out.now_cash_usd, out.now_fee_usd = f.price, f.cash_usd, f.fee_usd
     return out
+
+
+def _risk_fields(q: OptionQuote, risk) -> dict:
+    """Preview fields for a sell: leverage, position value, minimum margin, wipe-out price, max loss."""
+    if risk is None:
+        return {}
+    return dict(
+        index_price=q.index or q.forward, position_value_usdt=risk.position_value,
+        exchange_margin_usdt=risk.exchange_margin, max_leverage=risk.max_leverage, leverage=risk.leverage,
+        leverage_capped=risk.capped, wipeout_underlying=risk.wipeout_underlying,
+        wipeout_distance_pct=risk.wipeout_distance_pct, max_loss_usdt=risk.max_loss,
+    )
 
 
 def _trade_costs(

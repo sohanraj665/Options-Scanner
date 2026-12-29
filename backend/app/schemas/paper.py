@@ -40,9 +40,13 @@ class SingleOrderIn(BaseModel):
     # allows, otherwise waits as a pending order until the market reaches it (or it is cancelled).
     order_type: Literal["market", "limit"] = "market"
     limit_price: Decimal | None = Field(default=None, gt=0)
+    # sell only: leverage on the position value (index x qty). None = the most the exchange margin allows.
+    leverage: Decimal | None = Field(default=None, ge=1, le=100)
 
     @model_validator(mode="after")
     def _limit_needs_price(self):
+        if self.side == "buy":
+            self.leverage = None  # a long pays its premium in full
         if self.order_type == "limit" and self.limit_price is None:
             raise ValueError("a limit order needs limit_price")
         if self.order_type == "market":
@@ -70,6 +74,7 @@ class PaperOrderOut(BaseModel):
     limit_price: Num
     expiry: datetime
     reserved_usdt: Num
+    leverage: OptNum = None
     closed_at: datetime | None
     trade_id: int | None
     note: str | None
@@ -125,6 +130,16 @@ class SinglePreviewOut(BaseModel):
     entry: FillOut | None = None
     margin_usdt: OptNum = None
     required_usdt: OptNum = None
+    # sell orders: leverage and risk
+    index_price: OptNum = None
+    position_value_usdt: OptNum = None  # index x qty
+    exchange_margin_usdt: OptNum = None  # minimum margin (exchange formula)
+    max_leverage: OptNum = None
+    leverage: OptNum = None  # effective, after the cap
+    leverage_capped: bool = False
+    wipeout_underlying: OptNum = None  # underlying at expiry where the loss equals the margin posted
+    wipeout_distance_pct: float | None = None
+    max_loss_usdt: OptNum = None  # None on a sell = unlimited (calls)
     available_usdt: OptNum = None
     expected_usdt: OptNum = None
     expected_return_pct: float | None = None
@@ -193,6 +208,7 @@ class PaperLegOut(BaseModel):
     exit_cash_usd: OptNum
     settle_method: str | None
     entry_slippage_usd: Num = 0
+    leverage: OptNum = None
     exit_slippage_usd: OptNum = None
     # Open legs: what closing right now would give (after fees).
     now_price: OptNum = None

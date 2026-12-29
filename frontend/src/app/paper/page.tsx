@@ -403,7 +403,10 @@ function LegTable({ legs }: { legs: PaperLeg[] }) {
                 )}
                 {open && <div className="text-muted-foreground text-[10px]">settles {utcDateTime(l.expiry)}</div>}
                 {l.margin_usdt > 0 && open && (
-                  <div className="text-muted-foreground text-[10px]">margin {usdt(l.margin_usdt)}</div>
+                  <div className="text-muted-foreground text-[10px]">
+                    margin {usdt(l.margin_usdt)}
+                    {l.leverage != null && ` · ${num(l.leverage, 2)}x leverage`}
+                  </div>
                 )}
               </td>
             </tr>

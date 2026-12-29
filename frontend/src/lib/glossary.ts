@@ -31,6 +31,10 @@ export const GLOSSARY: Record<string, Term> = {
     term: "Net ROI (return on capital)",
     short: "Net profit after opening fees and settlement (closing) fees on both exchanges ÷ the capital one unit ties up × 100, where capital = premium paid + trading fees + margin blocked for the leg you sell. At the best-level size there is no slippage; open a row to see slippage at bigger sizes. Cheap options can look like 100%+ on premium alone; the margin is what really ties up your money.",
   },
+  leverage: {
+    term: "Leverage (selling)",
+    short: "Position value (index × quantity) ÷ margin you post. The exchange's margin formula sets the minimum margin, so it also sets the maximum leverage. Choosing less leverage blocks more margin and moves the price at which a loss would use it all up further away.",
+  },
   gross_pnl: {
     term: "Gross P&L",
     short: "The result at the best prices with no costs at all: premium received − premium paid, plus what the options pay out. Everything below it is subtracted to get what you really keep.",

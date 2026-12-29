@@ -270,3 +270,22 @@ async def test_limit_orders_wait_fill_cancel_and_expire(svc):
     view = await svc.account_view(acc)
     assert next(o for o in view.recent_orders if o.id == late.order_id).status == "expired"
     assert view.reserved_usdt == 0
+
+
+async def test_sell_with_chosen_leverage(svc):
+    from app.schemas.paper import SingleOrderIn
+
+    svc.books = _FakeBooks(svc.ingestion.snapshot)
+    acc = await svc.create_account()
+    req = SingleOrderIn(key=KEY, venue="coinswitch", side="sell", qty=D("0.25"), leverage=D("5"))
+    pv = await svc.preview_single(acc, req)
+    # position 47000 x 0.25 = 11750; 5x -> 2350 margin (exchange minimum 741.25, max 15.85x)
+    assert pv.position_value_usdt == D("11750") and pv.margin_usdt == D("2350")
+    assert pv.exchange_margin_usdt == D("741.25") and pv.max_leverage == D("15.85") and pv.leverage == D("5")
+    assert pv.wipeout_underlying == D("27985") and pv.max_loss_usdt == D("9346.25")
+    t = (await svc.open_single(acc, req)).trade_id
+    view = await svc.account_view(acc)
+    assert view.margin_usdt == D("2350")
+    leg = next(tr for tr in view.open_trades if tr.id == t).legs[0]
+    assert leg.leverage == D("5") and leg.margin_usdt == D("2350")
+    assert SingleOrderIn(key=KEY, venue="coinswitch", side="buy", qty=D("1"), leverage=D("5")).leverage is None

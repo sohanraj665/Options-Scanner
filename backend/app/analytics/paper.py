@@ -35,7 +35,13 @@ from app.adapters.base import OrderBook
 from app.analytics import orderbook as ob
 from app.analytics.cross import CrossPair, Direction
 from app.analytics.fees import FeeProfile, maker_fee, settlement_fee, trading_fee
-from app.analytics.margin import annualized_pct, days_between, venue_short_margin_per_unit
+from app.analytics.margin import (
+    LeverageRisk,
+    annualized_pct,
+    days_between,
+    short_leverage,
+    venue_short_margin_per_unit,
+)
 from app.analytics.options import OptionQuote
 from app.analytics.pricing import Evaluation, ProfileFor, decimal_lcm, evaluate, floor_to_step
 from app.venues.registry import DataSource
@@ -176,6 +182,14 @@ def short_margin_usd(q: OptionQuote, price: Decimal, qty: Decimal, venue_code: s
     """Margin blocked for selling qty of q at price on a venue (app.analytics.margin)."""
     idx = q.index or q.forward or q.strike
     return venue_short_margin_per_unit(venue_code, q.underlying, q.option_type, q.strike, idx, price, q.mark) * qty
+
+
+def short_risk(q: OptionQuote, price: Decimal, qty: Decimal, venue_code: str,
+               leverage: Decimal | None) -> LeverageRisk:
+    """Margin at the chosen leverage (never below the exchange minimum) plus position value and risk."""
+    idx = q.index or q.forward or q.strike
+    return short_leverage(q.option_type, q.strike, idx, price, qty, short_margin_usd(q, price, qty, venue_code),
+                          leverage)
 
 
 def _delivery_rate(q: OptionQuote) -> Decimal | None:
@@ -320,6 +334,7 @@ class SinglePlan:
     settle_est: Fill
     required_usdt: Decimal
     expected_usdt: Decimal
+    risk: LeverageRisk | None  # short legs: leverage, position value, wipe-out price, max loss
     settles_at: datetime
     days_to_settle: Decimal
     expected_return_pct: float | None
@@ -351,6 +366,7 @@ def book_fill(book: OrderBook, order: str, qty: Decimal) -> ob.Walk:
 def plan_single(
     q: OptionQuote, order: str, qty: Decimal, prof: FeeProfile, venue_code: str, venue_name: str,
     book: OrderBook, now: datetime, limit: Decimal | None = None, resting: bool = False,
+    leverage: Decimal | None = None,
 ) -> SinglePlan:
     """Buy or sell one option on one venue against its live order book.
 
@@ -382,7 +398,8 @@ def plan_single(
     assert w.vwap is not None
     price = limit if resting and limit is not None else w.vwap
     entry = entry_fill(q, side, qty, prof, price=price, maker=resting)
-    margin = short_margin_usd(q, price, qty, prof.venue_code) if side == "short" else ZERO
+    risk = short_risk(q, price, qty, prof.venue_code, leverage) if side == "short" else None
+    margin = risk.margin if risk is not None else ZERO
     fwd = q.forward or q.index or q.strike
     settle_est = settle_fill(side, qty, q.intrinsic_at(fwd), fwd, q.is_daily, prof, _delivery_rate(q))
     required = required_capital([(entry.cash_usd, entry.fee_usd, margin)])
@@ -397,24 +414,31 @@ def plan_single(
         )
     if side == "short":
         warnings.append("A short option can lose more than the premium received if the price moves against it.")
+    if risk is not None and risk.capped:
+        warnings.append(
+            f"{leverage.normalize():f}x is above the {risk.max_leverage.normalize():f}x maximum the exchange margin "  # type: ignore[union-attr]
+            "allows for this contract, so the minimum margin is used."
+        )
     return SinglePlan(
         venue_code=venue_code, venue_name=venue_name, quote=q, side=side, qty=qty, qty_step=q.lot_step,
         min_qty=q.min_qty, book_max_qty=floor_to_step(depth, q.lot_step), walk=w,
         slippage_usd=ZERO if resting else (w.slippage or ZERO) * qty, entry=entry,
-        margin_usd=margin, settle_est=settle_est, required_usdt=required, expected_usdt=expected,
+        margin_usd=margin, settle_est=settle_est, required_usdt=required, expected_usdt=expected, risk=risk,
         settles_at=q.expiry, days_to_settle=days, expected_return_pct=exp_ret,
         expected_annualized_pct=annualized_pct(exp_ret, days), warnings=warnings,
     )
 
 
-def limit_reserve(q: OptionQuote, order: str, qty: Decimal, limit: Decimal, prof: FeeProfile) -> Decimal:
+def limit_reserve(
+    q: OptionQuote, order: str, qty: Decimal, limit: Decimal, prof: FeeProfile, leverage: Decimal | None = None,
+) -> Decimal:
     """USDT a pending limit order sets aside: what it would tie up if filled at `limit`.
 
     Taker fee is used (>= maker on every profile), so the reserve always covers the fill.
     """
     side: Side = "long" if order == "buy" else "short"
     entry = entry_fill(q, side, qty, prof, price=limit)
-    margin = short_margin_usd(q, limit, qty, prof.venue_code) if side == "short" else ZERO
+    margin = short_risk(q, limit, qty, prof.venue_code, leverage).margin if side == "short" else ZERO
     return required_capital([(entry.cash_usd, entry.fee_usd, margin)])
 
 

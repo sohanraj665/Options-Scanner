@@ -185,3 +185,14 @@ def test_single_order_in_limit_validation():
         SingleOrderIn(**base, order_type="limit")
     assert SingleOrderIn(**base, limit_price="500").limit_price is None  # market ignores a price
     assert SingleOrderIn(**base, order_type="limit", limit_price="500").limit_price == D("500")
+
+
+def test_sell_at_chosen_leverage_blocks_more_margin():
+    p = pm.plan_single(BYBIT_Q, "sell", D("0.25"), CS, "coinswitch", "CoinSwitch", BYBIT_BOOK, NOW,
+                       leverage=D("5"))
+    assert p.margin_usd == D("2350") and p.risk is not None and p.risk.leverage == D("5.00")
+    assert p.required_usdt == D("2352.35705")  # margin + CoinSwitch fee 2.35705
+    assert pm.limit_reserve(BYBIT_Q, "sell", D("0.25"), D("620"), CS, D("5")) == D("2352.35705")
+    capped = pm.plan_single(BYBIT_Q, "sell", D("0.25"), CS, "coinswitch", "CoinSwitch", BYBIT_BOOK, NOW,
+                            leverage=D("50"))
+    assert capped.margin_usd == D("741.25") and any("maximum" in w for w in capped.warnings)

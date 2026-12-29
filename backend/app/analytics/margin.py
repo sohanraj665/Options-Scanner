@@ -29,7 +29,7 @@ Return on capital:
 
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 
 ZERO = Decimal(0)
 SECONDS_PER_DAY = Decimal(86400)
@@ -95,6 +95,53 @@ def margin_basis(venue_code: str, underlying: str) -> str:
     if venue_code == "delta_india":
         return "Bybit options formula (assumed; Delta India publishes none)"
     return "Bybit options formula"
+
+
+# ------------------------------------------------------------------ user-chosen leverage (short leg)
+LEVERAGE_Q = Decimal("0.01")
+
+
+@dataclass(frozen=True, slots=True)
+class LeverageRisk:
+    """Margin, position value and risk of a sold option at a chosen leverage.
+
+    position value = index x qty. The exchange formula sets the minimum margin, so the highest
+    leverage allowed is position value / minimum margin. Choosing a lower leverage posts more
+    margin: margin = max(position value / leverage, minimum margin).
+    """
+
+    position_value: Decimal
+    exchange_margin: Decimal  # minimum, from the exchange formula
+    max_leverage: Decimal
+    leverage: Decimal  # effective: position value / margin
+    margin: Decimal
+    capped: bool  # the requested leverage was above the maximum, so the minimum margin is used
+    wipeout_underlying: Decimal | None  # underlying at expiry where the loss equals the margin posted
+    wipeout_distance_pct: float | None  # how far that is from the index, % (negative = below)
+    max_loss: Decimal | None  # puts: (strike - premium) x qty if the underlying goes to 0; calls: unlimited
+
+
+def short_leverage(
+    option_type: str, strike: Decimal, index: Decimal, price: Decimal, qty: Decimal,
+    exchange_margin: Decimal, leverage: Decimal | None,
+) -> LeverageRisk:
+    """Leverage maths for selling qty options at `price` (leverage None = the exchange minimum)."""
+    if leverage is not None and leverage <= 0:
+        raise ValueError("leverage must be positive")
+    position = index * qty
+    max_lev = (position / exchange_margin).quantize(LEVERAGE_Q, ROUND_DOWN) if exchange_margin > 0 else Decimal(0)
+    wanted = position / leverage if leverage is not None else exchange_margin
+    capped = wanted < exchange_margin
+    margin = max(wanted, exchange_margin)
+    eff = (position / margin).quantize(LEVERAGE_Q, ROUND_DOWN) if margin > 0 else Decimal(0)
+    # at expiry the short pays intrinsic and keeps the premium: loss = intrinsic - price per unit
+    buffer = price + (margin / qty if qty > 0 else ZERO)
+    wipe: Decimal | None = strike - buffer if option_type == "P" else strike + buffer
+    if wipe is not None and wipe <= 0:
+        wipe = None  # a put that can never lose more than the margin posted
+    dist = float((wipe / index - 1) * 100) if wipe is not None and index > 0 else None
+    max_loss = max(strike - price, ZERO) * qty if option_type == "P" else None
+    return LeverageRisk(position, exchange_margin, max_lev, eff, margin, capped, wipe, dist, max_loss)
 
 
 def capital_per_unit(premium_paid: Decimal, trading_fees: Decimal, margin: Decimal) -> Decimal:

@@ -72,6 +72,15 @@ export type SinglePreview = {
   data_source: string | null;
   source_confidence: string | null;
   margin_basis: string | null;
+  index_price: number | null;
+  position_value_usdt: number | null;
+  exchange_margin_usdt: number | null;
+  max_leverage: number | null;
+  leverage: number | null;
+  leverage_capped: boolean;
+  wipeout_underlying: number | null;
+  wipeout_distance_pct: number | null;
+  max_loss_usdt: number | null;
   symbol: string | null;
   side: "buy" | "sell";
   qty: number;
@@ -117,6 +126,7 @@ export type PaperOrder = {
   limit_price: number;
   expiry: string;
   reserved_usdt: number;
+  leverage: number | null;
   closed_at: string | null;
   trade_id: number | null;
   note: string | null;
@@ -164,6 +174,7 @@ export type PaperLeg = {
   now_basis: "executable" | "mark" | "intrinsic" | "none" | null;
   entry_slippage_usd: number;
   exit_slippage_usd: number | null;
+  leverage: number | null;
   now_fee_usd: number | null;
   expiry_value: number | null;
   expiry_fee_usd: number | null;

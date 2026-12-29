@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { Segmented } from "@/components/ui-bits";
+import { InfoTip, Segmented } from "@/components/ui-bits";
 import { daysLeft, num, pct, pnlClass, qty as fmtQty, utcDateTime } from "@/lib/format";
 import { friendlyError } from "@/lib/friendly-error";
 import {
@@ -58,6 +58,9 @@ export function OrderTicket({
   const unit = lotStep ? "contracts" : asset;
   const [orderType, setOrderType] = useState<OrderType>("market");
   const [priceText, setPriceText] = useState("");
+  // Sell only: leverage on the position value; null = the most the exchange margin allows.
+  const [leverage, setLeverage] = useState<number | null>(null);
+  const sendLeverage = side === "sell" ? leverage : null;
   const touchPrice = side === "buy" ? bestAsk : bestBid;
   const limitInvalid = orderType === "limit" && (!priceText || Number(priceText) <= 0);
 
@@ -78,8 +81,10 @@ export function OrderTicket({
     qty: qtyText,
     order_type: orderType,
     ...(orderType === "limit" ? { limit_price: priceText } : {}),
+    ...(sendLeverage != null ? { leverage: String(sendLeverage) } : {}),
   });
   const [preview, setPreview] = useState<SinglePreview | null>(null);
+  const [previewLev, setPreviewLev] = useState<number | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -94,10 +99,12 @@ export function OrderTicket({
     if (!account.id || !qtyText || Number(qtyText) <= 0 || limitInvalid) return;
     let alive = true;
     const t = setTimeout(() => {
+      const lev = sendLeverage;
       postJson<SinglePreview>(`/api/v1/paper/accounts/${account.id}/orders/preview`, body())
         .then((p) => {
           if (!alive) return;
           setPreview(p);
+          setPreviewLev(lev);
           setPreviewError(null);
         })
         .catch((e: unknown) => alive && setPreviewError(e instanceof Error ? e.message : String(e)));
@@ -107,7 +114,7 @@ export function OrderTicket({
       clearTimeout(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [account.id, contractKey, venue, side, qtyText, orderType, priceText, limitInvalid, tick]);
+  }, [account.id, contractKey, venue, side, qtyText, orderType, priceText, sendLeverage, limitInvalid, tick]);
 
   const place = async () => {
     if (!account.id) return;
@@ -137,7 +144,8 @@ export function OrderTicket({
     preview.side === side &&
     preview.venue_code === venue &&
     preview.order_type === orderType &&
-    (orderType === "market" || preview.limit_price === Number(priceText))
+    (orderType === "market" || preview.limit_price === Number(priceText)) &&
+    previewLev === sendLeverage
       ? preview
       : null;
   const qtyInvalid = !qtyText || Number(qtyText) <= 0 || !wholeContracts;
@@ -231,6 +239,15 @@ export function OrderTicket({
         </button>
       </div>
 
+      {side === "sell" && (
+        <LeveragePanel
+          p={p}
+          asset={asset}
+          leverage={leverage}
+          onChange={setLeverage}
+        />
+      )}
+
       {pending && p && (
         <div className="bg-card mt-3 rounded-md border px-3 py-2 text-xs leading-relaxed">
           <span className="font-semibold">Will wait as a pending order.</span> {venueName}&apos;s book can&apos;t fill{" "}
@@ -299,6 +316,122 @@ export function OrderTicket({
         </>
       )}
     </section>
+  );
+}
+
+const LEVERAGE_PRESETS = [1, 2, 3, 5, 10, 20];
+
+/**
+ * Sell side: choose leverage on the position value (index x qty). The exchange's margin formula
+ * sets the minimum margin, i.e. the maximum leverage; lower leverage posts more margin, which pushes
+ * the price at which a loss would use up the whole margin further away.
+ */
+function LeveragePanel({
+  p,
+  asset,
+  leverage,
+  onChange,
+}: {
+  p: SinglePreview | null;
+  asset: string;
+  leverage: number | null;
+  onChange: (v: number | null) => void;
+}) {
+  const max = p?.max_leverage ?? null;
+  const dist = p?.wipeout_distance_pct ?? null;
+  const risk =
+    dist == null
+      ? { label: "Loss capped below margin", cls: "text-profit" }
+      : Math.abs(dist) < 10
+        ? { label: "High risk", cls: "text-loss" }
+        : Math.abs(dist) < 25
+          ? { label: "Medium risk", cls: "text-warn" }
+          : { label: "Lower risk", cls: "text-profit" };
+  const chip = (active: boolean, disabled = false) =>
+    cn(
+      "h-8 rounded-md border px-2.5 text-xs font-medium tabular-nums transition-colors",
+      active ? "border-brand bg-brand-soft text-foreground" : "bg-card text-muted-foreground hover:text-foreground",
+      disabled && "cursor-not-allowed opacity-40 hover:text-muted-foreground",
+    );
+  return (
+    <div className="bg-card mt-3 rounded-lg border p-3">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs font-semibold">
+          Leverage <InfoTip term="leverage" />
+        </div>
+        <span className="text-muted-foreground text-[11px]">
+          max for this contract {max != null ? `${num(max, 2)}x` : "—"} (exchange minimum margin)
+        </span>
+      </div>
+      <div role="radiogroup" aria-label="Leverage" className="flex flex-wrap gap-1.5">
+        {LEVERAGE_PRESETS.map((x) => {
+          const disabled = max != null && x > max;
+          return (
+            <button
+              key={x}
+              type="button"
+              role="radio"
+              aria-checked={leverage === x}
+              disabled={disabled}
+              title={disabled ? `Above the ${num(max, 2)}x maximum for this contract` : undefined}
+              className={chip(leverage === x, disabled)}
+              onClick={() => onChange(x)}
+            >
+              {x}x
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={leverage === null}
+          className={chip(leverage === null)}
+          onClick={() => onChange(null)}
+        >
+          Max{max != null ? ` ${num(max, 2)}x` : ""}
+        </button>
+      </div>
+      {p?.position_value_usdt != null && (
+        <>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <Mini
+              label="Position value"
+              value={usdt(p.position_value_usdt)}
+              sub={`${fmtQty(p.qty)} ${asset} × index ${num(p.index_price)}`}
+            />
+            <Mini
+              label="Margin required"
+              value={usdt(p.margin_usdt)}
+              sub={`at ${num(p.leverage, 2)}x · minimum ${usdt(p.exchange_margin_usdt)}`}
+            />
+            <Mini
+              label="Loss uses whole margin at"
+              value={p.wipeout_underlying != null ? `${asset} ${num(p.wipeout_underlying, 2)}` : "never"}
+              cls={risk.cls}
+              sub={dist != null ? `${pct(dist, 1, true)} from index · at expiry` : "max loss is below the margin"}
+            />
+            <Mini
+              label="Max loss"
+              value={p.max_loss_usdt != null ? usdt(p.max_loss_usdt) : "Unlimited"}
+              cls={p.max_loss_usdt == null ? "text-loss" : undefined}
+              sub={p.max_loss_usdt != null ? `if ${asset} goes to 0 (put)` : "a short call has no cap"}
+            />
+          </div>
+          <p className={cn("mt-2 text-[11px]", risk.cls)}>
+            <b>{risk.label}.</b>{" "}
+            <span className="text-muted-foreground">
+              Higher leverage = less margin blocked but the loss uses it up sooner. Before expiry the option&apos;s time
+              value can move the real liquidation point closer than this expiry estimate.
+            </span>
+          </p>
+          {p.leverage_capped && (
+            <p className="text-warn mt-1 text-[11px]">
+              That leverage is above the maximum for this contract, so the exchange minimum margin is used.
+            </p>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 

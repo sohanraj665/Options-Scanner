@@ -85,6 +85,7 @@ class PaperLeg(Base):
     # |average fill - best price| x qty (order-book fills); 0 for top-of-book and resting limit fills
     entry_slippage_usd: Mapped[Decimal] = mapped_column(PRICE, nullable=False, server_default="0", default=0)
     exit_slippage_usd: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    leverage: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)  # short single legs: effective leverage
 
     exit_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     exit_price: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)  # price, or settlement value V
@@ -120,6 +121,7 @@ class PaperOrder(Base):
     side: Mapped[str] = mapped_column(String(8), nullable=False)  # buy | sell
     qty: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
     limit_price: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+    leverage: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)  # sell orders: requested (None = max)
     expiry: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
     reserved_usdt: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
     closed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)

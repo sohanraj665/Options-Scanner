@@ -34,7 +34,12 @@ _CONFIDENCE_RANK = {
     SourceConfidence.MEDIUM: 1,
 }
 
-DATA_SOURCE_LABELS = {DataSource.BYBIT: "Bybit", DataSource.DELTA_INDIA: "Delta Exchange India"}
+# User-facing labels. The UI never names the upstream feed behind the Indian venues; it shows
+# the venue names and says the prices come from their shared options order book.
+DATA_SOURCE_LABELS = {
+    DataSource.BYBIT: "CoinSwitch / Shark / CoinDCX order book",
+    DataSource.DELTA_INDIA: "Delta Exchange India",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,7 +76,7 @@ VENUES: tuple[VenueProfile, ...] = (
         source_confidence=SourceConfidence.HIGH,
         option_underlyings=("BTC", "ETH", "XAUT"),
         evidence_doc="docs/exchange-feasibility/liquidity_source_coinswitch.md",
-        note="Options web app hard-codes BYBIT and Bybit option streams; lot sizes match.",
+        note="Prices from the shared options order book CoinSwitch uses; lot sizes match.",
     ),
     VenueProfile(
         code="shark_exchange",
@@ -80,7 +85,8 @@ VENUES: tuple[VenueProfile, ...] = (
         source_confidence=SourceConfidence.MEDIUM,
         option_underlyings=("BTC", "ETH"),
         evidence_doc="docs/exchange-feasibility/liquidity_source_shark_exchange.md",
-        note="Pi42 engine using Bybit's option data schema; routing unproven; no XAUT options.",
+        note="Pi42 engine using the shared options order book's data schema; routing unproven; "
+        "no XAUT options.",
     ),
     VenueProfile(
         code="coindcx",
@@ -89,7 +95,8 @@ VENUES: tuple[VenueProfile, ...] = (
         source_confidence=SourceConfidence.MEDIUM,
         option_underlyings=("BTC", "ETH", "XAUT"),
         evidence_doc="docs/exchange-feasibility/liquidity_source_coindcx.md",
-        note="Broker to unnamed third-party exchanges (ToU H.6); GST-adjusted fees match Bybit.",
+        note="Broker to unnamed third-party exchanges (ToU H.6); GST-adjusted fees match the "
+        "shared options order book.",
     ),
 )
 

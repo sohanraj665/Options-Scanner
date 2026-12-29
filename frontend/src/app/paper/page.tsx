@@ -133,7 +133,7 @@ export default function PaperTradingPage() {
               sub={`${pct(a.pnl_pct, 2, true)} of ${usdt(a.starting_usdt)}`}
             />
             <StatCard label="Cash" value={<Amount text={usdt(a.cash_usdt)} />} sub="after every premium, fee and payoff" />
-            <StatCard label="Margin blocked" value={<Amount text={usdt(a.margin_usdt)} />} sub="short legs · Bybit options formula" />
+            <StatCard label="Margin blocked" value={<Amount text={usdt(a.margin_usdt)} />} sub="short legs · options margin formula" />
             <StatCard label="Available" value={<Amount text={usdt(a.available_usdt)} />} sub={a.reserved_usdt > 0 ? `after margin and ${usdt(a.reserved_usdt)} reserved` : "cash − blocked margin"} />
             <StatCard
               label="Closed trades"
@@ -152,7 +152,7 @@ export default function PaperTradingPage() {
           )}
 
           <p className="border-brand/25 bg-brand-soft/40 text-muted-foreground rounded-xl border px-4 py-2.5 text-xs">
-            <b className="text-foreground">Wallet in USDT.</b> Bybit-backed venues (CoinSwitch, Shark, CoinDCX) trade
+            <b className="text-foreground">Wallet in USDT.</b> CoinSwitch, Shark and CoinDCX trade
             in USDT; Delta Exchange India quotes options in USD, counted 1:1 as USDT (no conversion cost is modelled).
           </p>
 
@@ -488,7 +488,7 @@ function ClosedRow({ t, expanded, onToggle }: { t: PaperTrade; expanded: boolean
   );
 }
 
-/** Series colour of the data source behind a venue (Delta blue, Bybit-backed orange). */
+/** Series colour of the data source behind a venue (Delta blue, CoinSwitch / Shark / CoinDCX orange). */
 const sourceDot = (source: string) => (source === "delta_india" ? "bg-series-delta" : "bg-series-venue");
 
 /** One exchange's slice of the shared wallet. */
@@ -501,7 +501,7 @@ function VenueCard({ v }: { v: PaperAccount["venues"][number] }) {
           {v.venue_name}
         </div>
         <span className="text-muted-foreground text-[11px]">
-          {v.data_source === "bybit" ? "Bybit data" : "own data"}
+          {v.data_source === "bybit" ? "shared order book" : "own data"}
         </span>
       </div>
       <dl className="grid grid-cols-3 gap-x-3 gap-y-1.5 text-xs">

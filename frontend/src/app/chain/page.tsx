@@ -57,7 +57,7 @@ export default function ChainPage() {
       out.push({
         type: "scatter",
         mode: "lines+markers",
-        name: s.data_source === "delta_india" ? s.venue_name : `${s.venue_name} (Bybit)`,
+        name: s.venue_name,
         x: pts.map((p) => p.strike),
         y: pts.map((p) => (p.iv_mid as number) * 100),
         customdata: pts.map((p) => [p.iv_bid != null ? (p.iv_bid * 100).toFixed(1) : "—", p.iv_ask != null ? (p.iv_ask * 100).toFixed(1) : "—", p.option_type]),
@@ -93,7 +93,7 @@ export default function ChainPage() {
           id: "chain",
           steps: [
             <>Pick an asset and expiry. <b>Calls</b> are on the left, <b>puts</b> on the right, strikes in the middle.</>,
-            <>The <b>IV smile</b> chart shows how expensive options are at each strike: Delta in blue, the Bybit-backed venue in orange.</>,
+            <>The <b>IV smile</b> chart shows how expensive options are at each strike: Delta in blue, {venue.name} in orange.</>,
             <>Where the two curves separate, one venue is pricing volatility higher — that is where cross-venue gaps tend to appear.</>,
           ],
           tip: <>Our IV is computed from executable bid and ask (r = 0); exchange IV is shown alongside for comparison.</>,
@@ -110,7 +110,7 @@ export default function ChainPage() {
             onChange={setSource}
             options={[
               { value: "delta_india", label: "Delta Exchange India" },
-              { value: "bybit", label: `${venue.name} (Bybit)` },
+              { value: "bybit", label: venue.name },
             ]}
           />
         </Field>
@@ -125,9 +125,9 @@ export default function ChainPage() {
       </div>
 
       <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-5">
-        <StatCard label="Venue" value={c?.venue_name ?? "—"} sub={c?.data_source === "bybit" ? "Bybit order book" : "direct feed"} />
+        <StatCard label="Venue" value={c?.venue_name ?? "—"} sub={c?.data_source === "bybit" ? "shared options order book" : "direct feed"} />
         <StatCard label="Spot index" value={num(c?.index)} />
-        <StatCard label="Forward used" value={num(c?.forward)} sub={c?.data_source === "bybit" ? "Bybit underlyingPrice" : "put-call parity (K + C − P)"} />
+        <StatCard label="Forward used" value={num(c?.forward)} sub={c?.data_source === "bybit" ? "order book's underlying price" : "put-call parity (K + C − P)"} />
         <StatCard label="Time to expiry" value={c?.t_years != null ? `${num(c.t_years * 365, 2)} d` : "—"} />
         <StatCard label="Settlement" value={c?.settlement_time ? utcDateTime(c.settlement_time).slice(11) : "—"} sub={c?.settlement_time?.slice(0, 10)} />
       </div>

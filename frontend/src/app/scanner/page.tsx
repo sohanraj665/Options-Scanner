@@ -117,8 +117,8 @@ export default function CrossScannerPage() {
           ],
           tip: (
             <>
-              Switch to <b>Detailed</b> view for bid/ask sizes, IV, gap risk in dollars and flags. {venue.name} prices are Bybit’s order
-              book ({venue.confidence} evidence) <InfoTip term="proxy" />
+              Switch to <b>Detailed</b> view for bid/ask sizes, IV, gap risk in dollars and flags. {venue.name} prices come from its
+              shared options order book ({venue.confidence} evidence) <InfoTip term="proxy" />
             </>
           ),
         }}
@@ -434,7 +434,7 @@ function DetailedTable({ rows, venueName, selected, onSelect }: TableProps) {
           <Th className="text-right" text="Delta Exchange India best bid / ask; sizes underneath in underlying units.">
             <span className="text-series-delta">●</span> Delta bid / ask
           </Th>
-          <Th className="text-right" text={`${venueName} = Bybit best bid / ask; sizes underneath in underlying units.`}>
+          <Th className="text-right" text={`${venueName} best bid / ask; sizes underneath in underlying units.`}>
             <span className="text-series-venue">●</span> {venueName} bid / ask
           </Th>
           <th>Buy on → Sell on</th>

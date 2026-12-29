@@ -207,7 +207,7 @@ export function PaperTradePanel({
           )}
           <p className="text-muted-foreground mt-2 text-[11px]">
             Filled at the best bid/ask of the latest scan. Delta&apos;s USD counts 1:1 as USDT. Short-leg margin
-            follows Bybit&apos;s published options formula (assumed for Delta India). &quot;Expected&quot; assumes
+            follows the standard published options margin formula (assumed for Delta India). &quot;Expected&quot; assumes
             settlement at today&apos;s forward.
           </p>
         </>

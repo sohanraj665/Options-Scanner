@@ -310,7 +310,7 @@ export function OrderTicket({
           <p className="text-muted-foreground mt-2 text-[11px]">
             Filled by walking {venueName}&apos;s live order book from the best price (volume-weighted average)
             {orderType === "limit" && ", using only levels at or better than your limit"}.
-            {p.data_source === "bybit" && " Prices are Bybit's order book, shown for this venue."} A single option on its own
+            {p.data_source === "bybit" && " Prices come from the shared options order book this venue uses."} A single option on its own
             is a directional bet, not an arbitrage.
           </p>
         </>

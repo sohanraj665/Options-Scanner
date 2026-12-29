@@ -271,7 +271,7 @@ FORMULAS = {
     "diff_pct": "diff % = gross / buy price x 100",
     "trading_fee": "trading fee per leg = min(taker rate x index, premium cap x option price) x (1 + GST)",
     "settlement_fee": "settlement fee per leg = min(delivery rate x index, delivery cap x intrinsic value "
-    "at current forward) x (1 + GST); Bybit-family venues: 0 on daily expiries",
+    "at current forward) x (1 + GST); CoinSwitch / Shark / CoinDCX: 0 on daily expiries",
     "net": "net = gross - trading fees (both legs) - estimated settlement fees (both legs)",
     "costs": "all-in at a size: each leg walks its live book; slippage = |average - best| x qty; total costs = "
     "opening fees + settlement (closing) fees + slippage on both exchanges; net = gross at best prices - total "
@@ -280,7 +280,8 @@ FORMULAS = {
     "least common multiple of both lot sizes",
     "gap_risk": "gap risk (1 sigma) = |delta of the leg still open| x spot x IV x sqrt(gap hours / 8760)",
     "edge_to_risk": "edge/risk = net / gap risk (1 sigma); below ~1 the settlement gap can erase the edge",
-    "iv": "IV from Black-76, r = 0, on each expiry's forward (Bybit underlyingPrice; Delta put-call parity)",
+    "iv": "IV from Black-76, r = 0, on each expiry's forward (CoinSwitch / Shark / CoinDCX: the book's "
+    "underlying price; Delta: put-call parity)",
 }
 
 
@@ -324,11 +325,11 @@ def cross_detail(
             f"Settlement times differ by {abs(pair.settle_gap_hours):.1f} h: the {first} leg settles "
             f"first, the {ctx.name_for(pair.open_leg_source)} leg stays open until its own settlement."
         )
-    notes.append("Delta settles in USD on its .DE index; the Bybit-backed venue settles in USDT on "
-                 "Bybit's index - a small index/stablecoin basis is not modelled.")
+    notes.append(f"Delta settles in USD on its .DE index; {ctx.venue.display_name} settles in USDT on its "
+                 "own index - a small index/stablecoin basis is not modelled.")
     if not ctx.venue_fees.verified:
         notes.append(f"{ctx.venue.display_name} fee profile contains assumptions: {ctx.venue_fees.notes}")
-    notes.append(f"{ctx.venue.display_name} prices are Bybit's order book (evidence: "
+    notes.append(f"{ctx.venue.display_name} prices come from its shared options order book (evidence: "
                  f"{ctx.venue.source_confidence.value}); the venue's own app may add markups.")
     return s.CrossDetail(
         row=row,

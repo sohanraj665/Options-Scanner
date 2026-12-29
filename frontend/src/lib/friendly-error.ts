@@ -37,7 +37,7 @@ const RULES: { test: RegExp; title: string; hint: string }[] = [
   {
     test: /retCode=10006|too many visits|rate limit|HTTP 429/i,
     title: "An exchange is rate-limiting us",
-    hint: "Bybit asked us to slow down for a moment. Prices may be a few seconds older than usual; it recovers on its own.",
+    hint: "The exchange asked us to slow down for a moment. Prices may be a few seconds older than usual; it recovers on its own.",
   },
   {
     test: /not in the latest scan|not found in the latest scan|pair not found/i,

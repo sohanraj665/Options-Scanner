@@ -275,8 +275,8 @@ export default function Dashboard() {
                 <div key={src.source} className="bg-muted/60 rounded-lg border p-3 text-xs">
                   <div className="mb-1 flex items-center justify-between">
                     <span className="text-sm font-medium">
-                      <span className={src.source === "bybit" ? "text-series-venue" : "text-series-delta"}>●</span> {src.label}
-                      {src.source === "bybit" && <span className="text-muted-foreground"> → shown as {venue.name}</span>}
+                      <span className={src.source === "bybit" ? "text-series-venue" : "text-series-delta"}>●</span>{" "}
+                      {src.source === "bybit" ? venue.name : src.label}
                     </span>
                     <Badge variant={down ? "destructive" : "success"}>{down ? "delayed" : "live"}</Badge>
                   </div>

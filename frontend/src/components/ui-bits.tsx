@@ -443,7 +443,7 @@ export function SourceChips({ status, now, venueName }: { status: MarketStatus |
             <span className={s.source === "bybit" ? "text-series-venue" : "text-series-delta"} aria-hidden>
               ●
             </span>
-            <span className="font-medium">{s.source === "bybit" ? `${venueName} (Bybit data)` : s.label}</span>
+            <span className="font-medium">{s.source === "bybit" ? venueName : s.label}</span>
             <span className="text-muted-foreground">
               {down ? feedErrorLabel(s.last_error) : `updated ${timeAgo(s.last_success, now)}`}
             </span>

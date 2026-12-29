@@ -91,10 +91,10 @@ def venue_short_margin_per_unit(
 
 def margin_basis(venue_code: str, underlying: str) -> str:
     if (venue_code, underlying.upper()) in NOTIONAL_FLOOR:
-        return "max(Bybit options formula, 12.5% x index): observed on CoinSwitch, not published"
+        return "max(standard options margin formula, 12.5% x index): observed on CoinSwitch, not published"
     if venue_code == "delta_india":
-        return "Bybit options formula (assumed; Delta India publishes none)"
-    return "Bybit options formula"
+        return "standard options margin formula (assumed; Delta India publishes none)"
+    return "standard options margin formula"
 
 
 # ------------------------------------------------------------------ user-chosen leverage (short leg)

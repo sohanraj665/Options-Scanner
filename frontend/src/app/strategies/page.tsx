@@ -82,7 +82,7 @@ export default function StrategiesPage() {
             options={[
               { value: "ALL", label: "All" },
               { value: "delta_india", label: "Delta Exchange India" },
-              { value: "bybit", label: `${venue.name} (Bybit)` },
+              { value: "bybit", label: venue.name },
             ]}
           />
         </Field>

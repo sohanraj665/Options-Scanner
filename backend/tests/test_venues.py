@@ -50,7 +50,8 @@ async def test_venues_endpoint(client):
     assert r.status_code == 200
     by_code = {v["code"]: v for v in r.json()}
     assert by_code["coinswitch"]["data_source"] == "bybit"
-    assert by_code["coinswitch"]["data_source_label"] == "Bybit"
+    assert "Bybit" not in by_code["coinswitch"]["data_source_label"]
+    assert "Bybit" not in r.text
     assert by_code["coinswitch"]["is_proxy"] is True
     assert by_code["delta_india"]["is_proxy"] is False
 

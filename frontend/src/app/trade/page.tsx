@@ -111,7 +111,7 @@ export default function TradePage() {
             <><b>Total</b> shows how much is available from the best price down to that level; the bar length shows the same thing, so you can see where liquidity thins out.</>,
             <>Each exchange has its own <b>paper order</b> ticket. You can, for example, sell on Delta and buy on CoinSwitch as two separate trades. Bigger market orders fill across several levels at a worse average price (slippage). Choose <b>Limit</b> to set your own price: it fills now if the book allows, otherwise it waits (USDT reserved) until the market reaches your price.</>,
           ],
-          tip: <>Single orders are simulated against the live book (market, or limit at your price; pending limits appear on the Paper Trading page). Delta India&apos;s book is its own; the CoinSwitch / Shark / CoinDCX book is Bybit&apos;s, shown for that venue.</>,
+          tip: <>Single orders are simulated against the live book (market, or limit at your price; pending limits appear on the Paper Trading page). Delta India&apos;s book is its own; CoinSwitch, Shark and CoinDCX share one options order book, shown for the venue you pick.</>,
         }}
       >
         <button type="button" className="btn btn-secondary" onClick={() => setPaused((v) => !v)}>
@@ -143,7 +143,7 @@ export default function TradePage() {
             }}
             options={list.map((e) => ({
               value: e.expiry_date,
-              label: `${e.expiry_date}${e.delta_india && e.bybit ? "" : e.delta_india ? " (Delta only)" : " (Bybit only)"}`,
+              label: `${e.expiry_date}${e.delta_india && e.bybit ? "" : e.delta_india ? " (Delta only)" : ` (${venue.name} only)`}`,
             }))}
           />
         </Field>

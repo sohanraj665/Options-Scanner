@@ -7,7 +7,7 @@ export const GLOSSARY: Record<string, Term> = {
   arbitrage: {
     term: "Cross-venue arbitrage",
     short: "Buying an option where it is cheap and selling the same option where it is dear, at the same moment.",
-    long: "Here the two places are Delta Exchange India and an Indian venue that shows Bybit's order book (CoinSwitch, Shark, CoinDCX). The profit is the price gap minus every fee.",
+    long: "Here the two places are Delta Exchange India and an Indian venue (CoinSwitch, Shark or CoinDCX). The profit is the price gap minus every fee.",
   },
   bid: { term: "Bid", short: "The best price someone will pay right now. You SELL at the bid." },
   ask: { term: "Ask", short: "The cheapest price someone will sell at right now. You BUY at the ask." },
@@ -106,7 +106,7 @@ export const GLOSSARY: Record<string, Term> = {
   },
   settle_gap: {
     term: "Settlement gap",
-    short: "Bybit options settle at 08:00 UTC, Delta at 12:00 UTC (XAUT 16:00). In between, one leg is open on its own and the price can move.",
+    short: "CoinSwitch, Shark and CoinDCX options settle at 08:00 UTC, Delta at 12:00 UTC (XAUT 16:00). In between, one leg is open on its own and the price can move.",
   },
   gap_risk: {
     term: "Gap risk (1σ)",
@@ -150,7 +150,7 @@ export const GLOSSARY: Record<string, Term> = {
   },
   proxy: {
     term: "Proxy data",
-    short: "CoinSwitch, Shark and CoinDCX are shown with Bybit's order book, because research points to Bybit as their liquidity source. They are not first-party quotes from those apps.",
+    short: "CoinSwitch, Shark and CoinDCX are shown with the shared options order book that research points to as their liquidity source. They are not first-party quotes from those apps, so the apps may show slightly different prices.",
   },
   fee_assumed: {
     term: "Assumed fees",
@@ -158,7 +158,7 @@ export const GLOSSARY: Record<string, Term> = {
   },
   margin: {
     term: "Margin",
-    short: "Money blocked while you hold a short (sold) option. We use Bybit's published options formula: about 10% of the index (5% minimum) for BTC/ETH, 15%/10% for XAUT, reduced for out-of-the-money options, plus the option price. Delta India publishes no formula, so the same rule is assumed there. CoinSwitch ETH: at least 12.5% of the index, as observed in the CoinSwitch app (1 ETH short ≈ 190–195 USDT), not published.",
+    short: "Money blocked while you hold a short (sold) option. We use the standard published options margin formula: about 10% of the index (5% minimum) for BTC/ETH, 15%/10% for XAUT, reduced for out-of-the-money options, plus the option price. Delta India publishes no formula, so the same rule is assumed there. CoinSwitch ETH: at least 12.5% of the index, as observed in the CoinSwitch app (1 ETH short ≈ 190–195 USDT), not published.",
   },
 };
 

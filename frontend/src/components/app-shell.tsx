@@ -141,6 +141,7 @@ function NavList({ pathname, onNavigate }: { pathname: string; onNavigate?: () =
 /** Live-data pill: green when both feeds updated recently. */
 function LiveStatus() {
   const now = useNow(5000);
+  const { venue } = useVenue();
   const status = usePoll<MarketStatus>("/api/v1/market/status", 10_000);
   const s = status.data;
   const down = s?.sources.filter((x) => !!x.last_error && (!x.last_success || (x.last_error_at ?? "") > x.last_success)) ?? [];
@@ -150,7 +151,7 @@ function LiveStatus() {
     : !s
       ? "Connecting…"
       : down.length
-        ? `${down.map((d) => (d.source === "bybit" ? "Bybit" : "Delta")).join(", ")} feed delayed`
+        ? `${down.map((d) => (d.source === "bybit" ? venue.name : "Delta")).join(", ")} feed delayed`
         : `Live · ${timeAgo(s.generated_at, now)}`;
   return (
     <span
@@ -231,7 +232,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const footer = (
     <div className="border-t p-4 text-[11px] leading-snug">
       <p className="text-muted-foreground">
-        <span className="text-series-venue">●</span> {venue.name} prices = Bybit order book ({venue.confidence} evidence).{" "}
+        <span className="text-series-venue">●</span> {venue.name} prices = shared options order book ({venue.confidence} evidence).{" "}
         <span className="text-series-delta">●</span> Delta Exchange India is a direct feed.
       </p>
       <p className="text-muted-foreground/80 mt-2">Analytics only · no orders placed · not investment advice.</p>

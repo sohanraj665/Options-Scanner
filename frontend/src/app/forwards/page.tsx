@@ -45,7 +45,7 @@ export default function ForwardsPage() {
         marker: { color, size: 8, line: { color: CHART.surface, width: 2 } },
       };
     };
-    return [mk("delta_india", "Delta Exchange India", CHART.delta), mk("bybit", `${venue.name} (Bybit)`, CHART.venue)];
+    return [mk("delta_india", "Delta Exchange India", CHART.delta), mk("bybit", venue.name, CHART.venue)];
   }, [rows, venue.name]);
 
   const layout = useMemo<Partial<Layout>>(

@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 const SHOWN = 12;
 
-/** Identity colour of a venue's series (Delta = slot 1 blue, Bybit-backed venue = slot 2 orange). */
+/** Identity colour of a venue's series (Delta = slot 1 blue, CoinSwitch / Shark / CoinDCX = slot 2 orange). */
 export function seriesClass(b: Pick<VenueBook, "data_source">, kind: "bg" | "text") {
   const delta = b.data_source === "delta_india";
   if (kind === "text") return delta ? "text-series-delta" : "text-series-venue";
@@ -32,7 +32,7 @@ export function OrderBookPanel({ book, now, asset }: { book: VenueBook; now: num
             {book.venue_name}
             {book.data_source !== "delta_india" && (
               <span className="text-muted-foreground text-[11px] font-normal">
-                Bybit order book · {book.source_confidence} confidence
+                shared options order book · {book.source_confidence} confidence
               </span>
             )}
           </div>

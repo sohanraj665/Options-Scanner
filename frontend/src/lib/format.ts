@@ -160,7 +160,7 @@ export const FLAG_INFO: Record<string, { label: string; tone: "warning" | "secon
   settlement_gap: {
     label: "settle gap",
     tone: "warning",
-    help: "Legs settle at different times (Bybit 08:00 UTC vs Delta 12:00/16:00 UTC); one leg is exposed in between.",
+    help: "Legs settle at different times (CoinSwitch / Shark / CoinDCX 08:00 UTC vs Delta 12:00/16:00 UTC); one leg is exposed in between.",
   },
   wide_spread: { label: "wide spread", tone: "secondary", help: "Bid/ask spread above 20% of mid on at least one leg." },
   stale_quote: { label: "stale", tone: "destructive", help: "A quote is older than the stale threshold." },
@@ -171,5 +171,5 @@ export const FLAG_INFO: Record<string, { label: string; tone: "warning" | "secon
   },
   tiny_premium: { label: "tiny premium", tone: "secondary", help: "Buy price below $1; fees and tick size dominate." },
   fee_capped: { label: "fee capped", tone: "secondary", help: "Trading fee hit the premium cap (cheap option)." },
-  daily_expiry: { label: "daily", tone: "secondary", help: "Daily expiry contract (no delivery fee on Bybit-family venues)." },
+  daily_expiry: { label: "daily", tone: "secondary", help: "Daily expiry contract (no delivery fee on CoinSwitch / Shark / CoinDCX)." },
 };

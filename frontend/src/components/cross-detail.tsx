@@ -268,7 +268,7 @@ function Steps({ d }: { d: CrossDetail }) {
           </Eq>
           <p className="text-muted-foreground mt-1 text-[11px]">
             On the premium alone it would read {pct(r.net_pct, 1, true)}, but selling the other leg blocks margin
-            (Bybit&apos;s published formula; assumed for Delta India), so that figure overstates the return.
+            (standard published options margin formula; assumed for Delta India), so that figure overstates the return.
           </p>
         </Step>
         <Step n={4 + d.legs.length} title="Executable size">
@@ -372,7 +372,7 @@ function QuoteCompare({ a, b }: { a: QuoteDetail; b: QuoteDetail }) {
               <span className="text-series-delta">●</span> {a.venue_name}
             </th>
             <th className="text-right">
-              <span className="text-series-venue">●</span> {b.venue_name} <span className="opacity-60">(Bybit)</span>
+              <span className="text-series-venue">●</span> {b.venue_name}
             </th>
           </tr>
         </thead>

@@ -54,7 +54,7 @@ const RISKS: { icon: LucideIcon; title: string; body: string }[] = [
   {
     icon: Clock,
     title: "Settlement gap",
-    body: "Bybit settles at 08:00 UTC, Delta at 12:00 UTC (XAUT 16:00). For those hours one leg is unhedged.",
+    body: "CoinSwitch, Shark and CoinDCX settle at 08:00 UTC, Delta at 12:00 UTC (XAUT 16:00). For those hours one leg is unhedged.",
   },
   {
     icon: Timer,
@@ -69,7 +69,7 @@ const RISKS: { icon: LucideIcon; title: string; body: string }[] = [
   {
     icon: AlertTriangle,
     title: "Proxy prices",
-    body: "CoinSwitch, Shark and CoinDCX are shown with Bybit's order book. Their own apps may show slightly different prices.",
+    body: "CoinSwitch, Shark and CoinDCX prices come from their shared options order book. Their own apps may show slightly different prices.",
   },
 ];
 

@@ -39,7 +39,7 @@ const FORMULAS: { title: string; lines: string[]; why?: string }[] = [
       "intrinsic at expiry ≈ max(F − K, 0) for calls, max(K − F, 0) for puts, using today's forward F",
       "fee = min(delivery rate × index, delivery cap × intrinsic) × (1 + GST)",
       "OTM at today's forward → intrinsic 0 → fee 0",
-      "Bybit-family venues charge no delivery fee on daily expiries",
+      "CoinSwitch, Shark and CoinDCX charge no delivery fee on daily expiries",
     ],
     why: "The true fee depends on where the price settles; today's forward is the unbiased estimate.",
   },
@@ -51,7 +51,7 @@ const FORMULAS: { title: string; lines: string[]; why?: string }[] = [
     title: "Executable size",
     lines: [
       "max qty = min(ask size on buy venue, bid size on sell venue)",
-      "rounded down to the LCM of both lot steps (e.g. Delta BTC 0.001, Bybit BTC 0.01 → 0.01)",
+      "rounded down to the LCM of both lot steps (e.g. Delta BTC 0.001, CoinSwitch BTC 0.01 → 0.01)",
       "Net @ qty = Net × max qty",
       "Delta sizes arrive in contracts and are converted: contracts × contract value (BTC 0.001, ETH 0.01, XAUT 0.001)",
     ],
@@ -59,7 +59,7 @@ const FORMULAS: { title: string; lines: string[]; why?: string }[] = [
   {
     title: "Settlement-gap risk",
     lines: [
-      "Bybit settles 08:00 UTC; Delta 12:00 UTC (XAUT 16:00 UTC) → same-date contracts are NOT identical",
+      "CoinSwitch / Shark / CoinDCX settle 08:00 UTC; Delta 12:00 UTC (XAUT 16:00 UTC) → same-date contracts are NOT identical",
       "after the first leg settles, the other leg is open for the gap",
       "gap risk (1σ) = |delta of the open leg| × spot × IV × √(gap hours / 8760)",
       "edge / risk = Net / gap risk — below ~1 a normal move in the gap can erase the edge",
@@ -76,11 +76,11 @@ const FORMULAS: { title: string; lines: string[]; why?: string }[] = [
       "leverage when selling: position value = index × qty; the exchange margin formula is the minimum margin, so max leverage = position value ÷ minimum margin; at leverage L the margin posted is max(position value ÷ L, minimum); risk shown = underlying price at expiry where the loss equals the margin (put: strike − premium − margin per unit; call: strike + premium + margin per unit) and max loss (put: (strike − premium) × qty; call: unlimited)",
       "per-exchange P&L: every leg counts on the exchange it traded on; unrealised = open legs if closed now, realised = closed or settled legs; available = cash − margin − reserved",
       "order book: spread = best ask − best bid (% of mid); depth = Σ size per side; imbalance = (bid size − ask size) ÷ (bid size + ask size)",
-      "wallet in USDT: Bybit-backed legs settle in USDT; Delta India's USD amounts count 1:1 (assumption: 1 USD = 1 USDT)",
-      "margin per short leg (Bybit's published formula) = max(max(MaxIM × index − OTM amount, MinIM × index) + max(price, mark), MM × index + mark + 0.2% × index) × qty; BTC/ETH 10%/5%, XAUT 15%/10%; Delta India publishes none, so the same rule is assumed",
+      "wallet in USDT: CoinSwitch / Shark / CoinDCX legs settle in USDT; Delta India's USD amounts count 1:1 (assumption: 1 USD = 1 USDT)",
+      "margin per short leg (standard published options margin formula) = max(max(MaxIM × index − OTM amount, MinIM × index) + max(price, mark), MM × index + mark + 0.2% × index) × qty; BTC/ETH 10%/5%, XAUT 15%/10%; Delta India publishes none, so the same rule is assumed",
       "return on capital = net ÷ (premium paid + fees + short margin); annualised = return × 365 ÷ days to the last settlement (simple)",
       "close now: long sells at bid, short buys at ask, trading fee + GST again",
-      "expiry: each leg settles at its own time; Delta = official settlement price, Bybit = est. 30-min index average",
+      "expiry: each leg settles at its own time; Delta = official settlement price, CoinSwitch / Shark / CoinDCX = est. 30-min index average",
       "trade P&L (USDT) = sum of every leg cash flow; return % = P&L ÷ capital tied up (premium + fees + margin)",
     ],
     why: "Shows whether a scanner edge survives the round trip: spread on exit, fees on both sides and the settlement gap.",
@@ -89,7 +89,7 @@ const FORMULAS: { title: string; lines: string[]; why?: string }[] = [
     title: "Implied volatility & greeks (Black-76, r = 0)",
     lines: [
       "IV solved from bid, ask and mid with Brent's method on each expiry's forward",
-      "forward: Bybit underlyingPrice; Delta = put-call parity F = K + C_mid − P_mid (median of the 3 most ATM strikes), spot index as fallback",
+      "forward: CoinSwitch / Shark / CoinDCX = the order book's underlying price; Delta = put-call parity F = K + C_mid − P_mid (median of the 3 most ATM strikes), spot index as fallback",
       "greeks from mid IV (exchange mark IV as fallback)",
       "vega per 1 vol point; theta per calendar day",
       "IV and greeks are float model outputs; all money stays Decimal on the server",
@@ -208,9 +208,10 @@ export default function MethodologyPage() {
       <section>
         <h2 className="mb-2 text-base font-semibold">Data sources & venues</h2>
         <p className="text-muted-foreground mb-3 text-sm">
-          Market data comes from two public sources only: Bybit (REST via api.bytick.com) and Delta Exchange India. CoinSwitch, Shark Exchange
-          and CoinDCX are shown with Bybit’s order book because the evidence points to Bybit as their options liquidity source. The
-          confidence label says how strong that evidence is. These are not first-party quotes from those apps.
+          Market data comes from public sources only. Delta Exchange India is read from its own order book. CoinSwitch, Shark Exchange
+          and CoinDCX are shown with the shared options order book that the evidence points to as their liquidity source. The
+          confidence label says how strong that evidence is. These are not first-party quotes from those apps, so their own apps may
+          show slightly different prices.
         </p>
         <VenueList />
       </section>

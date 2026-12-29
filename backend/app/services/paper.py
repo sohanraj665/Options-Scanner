@@ -55,7 +55,8 @@ FORMULAS = {
     "trading_fee": "trading fee = qty x min(taker rate x index, premium cap x price) x (1 + GST)",
     "wallet": "the wallet is in USDT; Delta India's USD cash flows are booked 1:1 (ASSUMPTION: 1 USD = 1 USDT)",
     "margin": "short-leg margin per unit = max(max(MaxIM x index - OTM amount, MinIM x index) + max(price, mark), "
-    "MM x index + mark + 0.2% x index) - Bybit's published formula (BTC 10%/5%, ETH 10%/5%, XAUT 15%/10%); "
+    "MM x index + mark + 0.2% x index) - the standard published options margin formula "
+    "(BTC 10%/5%, ETH 10%/5%, XAUT 15%/10%); "
     "Delta India publishes none, so the same rule is used there (ASSUMPTION); CoinSwitch ETH uses "
     "max(that, 12.5% x index), observed in the CoinSwitch app (1 ETH short ~ 190-195 USDT), not published; "
     "released when the leg closes",
@@ -710,11 +711,12 @@ class PaperService:
         pnl = equity - acc.starting_usdt
         notes = [
             "Simulated fills at the best bid/ask of the latest scan; real orders can slip or be rejected.",
-            "Short-leg margin uses Bybit's published options formula; Delta India publishes none, so the "
-            "same rule is assumed there. CoinSwitch ETH uses at least 12.5% of the index, as observed in the "
-            "CoinSwitch app (1 ETH short ~ 190-195 USDT). Real apps may ask for more or less.",
-            "Bybit-backed venues are shown with Bybit's order book; their own apps may add markups.",
-            "Bybit-backed settlement is estimated from stored Bybit index samples (30-minute average).",
+            "Short-leg margin uses the standard published options margin formula; Delta India publishes "
+            "none, so the same rule is assumed there. CoinSwitch ETH uses at least 12.5% of the index, as "
+            "observed in the CoinSwitch app (1 ETH short ~ 190-195 USDT). Real apps may ask for more or less.",
+            "CoinSwitch, Shark and CoinDCX prices come from their shared options order book; their own apps "
+            "may add markups.",
+            "CoinSwitch / Shark / CoinDCX settlement is estimated from stored index samples (30-minute average).",
             "The wallet is in USDT; Delta India's USD amounts are counted 1:1 (no USD/USDT conversion cost).",
         ]
         return ps.PaperAccountOut(

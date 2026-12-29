@@ -296,6 +296,7 @@ async def fees() -> list[s.FeeProfileOut]:
             gst_included=p.gst_included, verified=p.verified, source=p.source, notes=p.notes,
         )
         for p in FEE_PROFILES.values()
+        if p.venue_code != "bybit"  # internal reference profile; the UI shows Indian venues only
     ]
 
 

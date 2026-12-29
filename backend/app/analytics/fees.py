@@ -8,7 +8,7 @@ Trading fee (crossing the spread = taker):
 Settlement / delivery fee at expiry (cash-settled options):
     fee = min(delivery_rate x index_price, delivery_cap x settlement_value)
     - OTM options settle at 0, so the cap makes their fee 0.
-    - Bybit-family venues charge no delivery fee on daily expiries.
+    - CoinSwitch / Shark / CoinDCX charge no delivery fee on daily expiries.
 GST (18%) is added on top unless the profile's rates already include it.
 
 Sources and verification status are carried on every profile so the UI can show
@@ -80,7 +80,7 @@ FEE_PROFILES: dict[str, FeeProfile] = {
         source="docs/exchange-feasibility/liquidity_source_coinswitch.md ; "
         "https://coinswitch.co/pro/crypto-options-trading ('0.015% - 0.020%')",
         notes="Trading rates from CoinSwitch web-app defaults; caps and delivery fee assumed "
-        "equal to Bybit's. Confirm with CoinSwitch.",
+        "equal to the shared options order book's published values. Confirm with CoinSwitch.",
     ),
     "shark_exchange": FeeProfile(
         venue_code="shark_exchange",
@@ -113,7 +113,7 @@ FEE_PROFILES: dict[str, FeeProfile] = {
         verified=False,
         source="docs/exchange-feasibility/coindcx.md ; liquidity_source_coindcx.md",
         notes="Daily refunds that make fees ~0% up to 1M USDT notional are ignored (conservative). "
-        "Trading-fee cap assumed equal to Bybit's.",
+        "Trading-fee cap assumed equal to the shared options order book's (7%).",
     ),
     "bybit": FeeProfile(
         venue_code="bybit",

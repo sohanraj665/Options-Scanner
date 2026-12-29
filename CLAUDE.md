@@ -55,6 +55,7 @@ Do not start the next phase without explicit approval.
 - The UI shows Indian venue names: CoinSwitch, Shark Exchange and CoinDCX map to Bybit data; Delta Exchange India maps to its own data.
 - CoinSwitch is the primary display venue for Bybit (highest evidence confidence).
 - Always expose `data_source` and `source_confidence` alongside a proxied venue. Never present Bybit prices as first-party quotes of another app.
+- User-facing text (UI, API labels/notes, alerts) never names Bybit (user request, 2026-12-29): say "CoinSwitch / Shark / CoinDCX" or the selected venue, and describe the data as their "shared options order book" with its confidence label and a note that the apps' own prices may differ. Internal identifiers (`DataSource.BYBIT`, the `bybit` API values, the adapter, code comments) stay as they are.
 - Venue fees + 18% GST are modelled in `app/analytics/fees.py`; profiles marked `verified=False` contain assumptions and the UI says so. Scanners and paper trading work in USD/USDT; there is no INR conversion anywhere.
 - Instruments belong to the data source, not the venue (`instruments.data_source`).
 
